@@ -5,7 +5,7 @@ from reservations.models import Reservation
 
 class GuestReservationHistorySerializer(serializers.ModelSerializer):
     """Misafir profili içinde gösterilecek hafifletilmiş geçmiş konaklama özeti."""
-    room_number = serializers.CharField(source="room.room_number", read_only=True)
+    room_number = serializers.CharField(source="room.room_number", read_only=True, allow_null=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     agency_display = serializers.CharField(source="get_agency_display", read_only=True)
 
@@ -23,16 +23,12 @@ class GuestReservationHistorySerializer(serializers.ModelSerializer):
             "total_price",
         ]
 
-
-class GuestSerializer(serializers.ModelSerializer):
+class GuestSummarySerializer(serializers.ModelSerializer):
     """
-    Misafir CRUD ve Listeleme Serializer'ı.
-    - total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
-    - reservations: N+1 olmadan Prefetch ile çekilen geçmiş konaklamalar.
+    Rezervasyon listeleme (Dashboard) ve nested CRUD işlemleri için N+1 korumalı
+    hafif misafir profili serializer'ı. Geçmiş konaklama sorgusu tetiklemez.
     """
     gender_display = serializers.CharField(source="get_gender_display", read_only=True)
-    total_stays = serializers.IntegerField(read_only=True, default=0)
-    reservations = GuestReservationHistorySerializer(many=True, read_only=True)
 
     class Meta:
         model = Guest
@@ -48,14 +44,29 @@ class GuestSerializer(serializers.ModelSerializer):
             "email",
             "phone",
             "is_main_guest",
-            "total_stays",
-            "reservations",
             "created_at",
             "updated_at",
         ]
-        # Nested update işlemlerinde DRF'in ID zorunluluğunu aşmak için
+        # Nested update işlemlerinde DRF'in ID ve default unique validator zorunluluklarını yönetmek için.
         extra_kwargs = {
-            'id': {'read_only': False, 'required': False},
-            'tc_no': {'validators': []}, # Kendi custom validate mantığımızı yazacağımız için default unique validatorü eziyoruz
-            'passport_no': {'validators': []}
+            "id": {"read_only": False, "required": False},
+            "tc_no": {"validators": []},
+            "passport_no": {"validators": []},
         }
+
+
+class GuestSerializer(GuestSummarySerializer):
+    """
+    Misafir CRM Detay ve Listeleme Serializer'ı (/api/guests/).
+    - total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
+    - reservations: GuestViewSet üzerinde Prefetch ile çekilen geçmiş konaklamalar.
+    """
+    total_stays = serializers.IntegerField(read_only=True, default=0)
+    reservations = GuestReservationHistorySerializer(many=True, read_only=True)
+
+    class Meta(GuestSummarySerializer.Meta):
+        fields = [
+            *GuestSummarySerializer.Meta.fields,
+            "total_stays",
+            "reservations",
+        ]

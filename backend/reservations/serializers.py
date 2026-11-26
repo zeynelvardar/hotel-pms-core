@@ -10,7 +10,7 @@ from django.db import transaction
 from .models import Reservation, ReservationStatus, HotelSettings
 from rooms.models import Room, RoomType, RoomStatus
 from guests.models import Guest
-from guests.serializers import GuestSerializer
+from guests.serializers import GuestSummarySerializer
 
 
 class DashboardReservationSerializer(serializers.ModelSerializer):
@@ -19,7 +19,7 @@ class DashboardReservationSerializer(serializers.ModelSerializer):
     İlişkili verileri düzleştirerek (flatten) frontend'e hazır hale getirir.
     Floating (Blokajsız) rezervasyonları destekler.
     """
-    guest = GuestSerializer(read_only=True)
+    guest = GuestSummarySerializer(read_only=True)
     guest_full_name = serializers.CharField(source="guest.__str__", read_only=True)
     guest_phone = serializers.CharField(source="guest.phone", read_only=True)
 
@@ -35,7 +35,7 @@ class DashboardReservationSerializer(serializers.ModelSerializer):
     agency_display = serializers.CharField(source="get_agency_display", read_only=True)
 
     # N+1 olmadan çekilen Ek Misafirler listesi ve kişi sayısı
-    accompanying_guests = GuestSerializer(many=True, read_only=True)
+    accompanying_guests = GuestSummarySerializer(many=True, read_only=True)
     total_guest_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -72,8 +72,8 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
     Yeni rezervasyon oluşturulurken ve güncellenirken kullanılan yazma (write) serializer'ı.
     Havuzda bekleyen (Floating/Blokajsız) rezervasyonları ve kısmi (PATCH) oda atamalarını destekler.
     """
-    guest = GuestSerializer(required=False)
-    accompanying_guests = GuestSerializer(many=True, required=False)
+    guest = GuestSummarySerializer(required=False)
+    accompanying_guests = GuestSummarySerializer(many=True, required=False)
 
     # Satın alınan oda tipi (Yeni kayıtta zorunlu; PATCH ile sadece room_id güncellenirken instance üzerinden korunur)
     booked_room_type_id = serializers.PrimaryKeyRelatedField(
