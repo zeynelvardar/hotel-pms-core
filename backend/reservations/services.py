@@ -1,29 +1,53 @@
 """
-Rezervasyon modülünün iş mantığı (Business Logic) katmanıdır.
-1. Durum Değişiklikleri (Check-in, Check-out) ve Oda statüsü yan etkileri.
-2. Night Audit (Gün Sonu) işlemleri.
-3. Occupancy Forecast (Doluluk Oranı Tahmini) hesaplamaları.
+Rezervasyon Yazma ve İş Mantığı Katmanı (Service Pattern / Business Logic Layer)
+
+Ne Yapar?
+1. Durum Geçişleri ve Housekeeping Otomasyonu (ReservationActionService):
+   - Check-in, Check-out ve İptal işlemlerini ön büro iş kurallarına göre doğrular.
+   - İşlem sonucuna göre bağlı odanın statüsünü otomatik günceller (Check-in -> OC, Check-out -> VD).
+2. Gün Sonu Operasyonu (NightAuditService):
+   - Otel sistem gününde giriş yapmamış geçmiş tarihli kayıtları topluca NO_SHOW statüsüne çeker.
+   - Otelin aktif sistem tarihini (HotelSettings.system_date) 1 gün ileri sarar.
+3. Doluluk Oranı Tahmini (OccupancyForecastService):
+   - Seçilen tarih aralığı ve oda tipine göre günlük aktif kapasiteyi, dolu oda sayısını ve
+     doluluk yüzdesini hesaplar.
+
+Neyi Çözer?
+- HTTP katmanı olan 'views.py' dosyasının iş kurallarıyla şişmesini önler (SRP - Tek Sorumluluk).
+- Eşzamanlı işlemlerde (Race Condition) iki resepsiyonistin aynı kaydı bozmasını satır bazlı
+  veritabanı kilidi (select_for_update) ve atomik işlemlerle (transaction.atomic) engeller.
+- Doluluk tahmininde her gün için ayrı SQL sorgusu atmak (N+1 problemi) yerine, veritabanına
+  yalnızca 2 sorgu atıp kalan hesaplamayı RAM üzerinde O(N) hızında tamamlar.
 """
 
 from datetime import timedelta
+
 from django.db import transaction
 from django.utils.dateparse import parse_date
+
 from rooms.models import RoomStatus, Room
 from .models import Reservation, ReservationStatus, HotelSettings
 
 
+# ==============================================================================
+# 1. REZERVASYON DURUM GEÇİŞLERİ VE ODA STATÜSÜ OTOMASYONU
+# ==============================================================================
 class ReservationActionService:
     """
     Rezervasyon operasyonlarını ve bu operasyonların oda statülerine
     olan yan etkilerini (side-effects) yöneten servis katmanı.
     """
 
+    # @staticmethod: Sınıfın bir örneğini (self) oluşturmaya gerek kalmadan doğrudan çağrılabilir.
+    # @transaction.atomic: Rezervasyon kaydı ve oda statüsü güncellemesi tek bir veritabanı
+    # paketinde çalışır; adımlardan biri hata verirse tüm değişiklikler geri alınır (Rollback).
     @staticmethod
     @transaction.atomic
     def process_state_transition(
         reservation_id: int, current_expected_status: str, new_status: str
     ) -> Reservation:
         # 1. Kaydı Bul ve Kilitle
+        # Pessimistic Locking (select_for_update): İşlem bitene kadar bu satıra başka bir isteğin yazmasını engeller.
         # room alanı nullable (LEFT OUTER JOIN) olduğu için PostgreSQL yalnızca ana tabloyu (self) kilitlemeye izin verir.
         reservation = (
             Reservation.objects.select_for_update(of=("self",))
@@ -36,6 +60,7 @@ class ReservationActionService:
         if not reservation:
             raise ValueError("Rezervasyon bulunamadı.")
 
+        # Beklenen başlangıç statüsü kontrolü (Örn: Sadece RESERVED olan kayıt Check-in olabilir)
         if reservation.status != current_expected_status:
             raise ValueError(
                 f"Bu işlem sadece '{current_expected_status}' statüsündeki kayıtlar için yapılabilir."
@@ -55,18 +80,22 @@ class ReservationActionService:
 
         if room:
             if new_status == ReservationStatus.IN_HOUSE:
-                room.status = RoomStatus.OC
+                room.status = RoomStatus.OC  # Misafir odaya girdi -> Occupied Clean (Dolu-Temiz)
                 room_status_changed = True
             elif new_status == ReservationStatus.CHECKED_OUT:
-                room.status = RoomStatus.VD
+                room.status = RoomStatus.VD  # Misafir çıkış yaptı -> Vacant Dirty (Boş-Kirli)
                 room_status_changed = True
 
+            # update_fields: Tüm oda sütunlarını değil, yalnızca değişen 2 alanı SQL UPDATE sorgusuna dahil eder.
             if room_status_changed:
                 room.save(update_fields=["status", "updated_at"])
 
         return reservation
 
 
+# ==============================================================================
+# 2. NIGHT AUDIT (GÜN SONU) OPERASYONU
+# ==============================================================================
 class NightAuditService:
     """
     Night Audit tarafından tetiklenen Gün Sonu İşlemi.
@@ -74,13 +103,18 @@ class NightAuditService:
     2. Sistem gününü 1 gün ileri alır.
     """
 
+    # Atomik işlem: No-show güncellemesi başarılı olup tarih ilerlemesi başarısız olursa
+    # sistemin tutarsız kalmaması için tüm işlem geri alınır.
     @staticmethod
     @transaction.atomic
     def execute_end_of_day() -> dict:
+        # Singleton Yapı: Otel genel ayarları veritabanında her zaman pk=1 satırında tutulur.
         settings, _ = HotelSettings.objects.get_or_create(pk=1)
         current_date = settings.system_date
 
         # 1. Gelmeyen Rezervasyonları (No-Show) Güncelle
+        # Kayıtları tek tek Python belleğine çekip döngüyle kaydetmek yerine
+        # veritabanı seviyesinde tek bir toplu SQL UPDATE sorgusu çalıştırılır.
         no_shows_count = Reservation.objects.filter(
             status=ReservationStatus.RESERVED,
             check_in_date__lt=current_date,
@@ -96,6 +130,9 @@ class NightAuditService:
         }
 
 
+# ==============================================================================
+# 3. OCCUPANCY FORECAST (DOLULUK ORANI TAHMİNİ) HESAPLAMA MOTORU
+# ==============================================================================
 class OccupancyForecastService:
     """
     Otelin ileri veya geriye dönük doluluk raporunu hesaplayan servis.
@@ -126,6 +163,9 @@ class OccupancyForecastService:
             return []  # Seçili tipte veya otelde oda yoksa boş döner.
 
         # 3. Veritabanı Sorgusu: İlgili Tarih Aralığındaki Rezervasyonlar
+        # Tarih Kesişimi (Interval Overlap) Formülü:
+        # Rapor aralığından önce giriş yapmış olsa bile çıkış tarihi rapor başlangıcından büyük olan
+        # ve giriş tarihi rapor bitişinden küçük/eşit olan tüm konaklamaları tek sorguda yakalar.
         # PMS Kuralı: İptal (CANCELLED) ve Gelmeyen (NO_SHOW) kayıtlar doluluktan sayılmaz.
         res_qs = Reservation.objects.filter(
             status__in=[
@@ -141,6 +181,7 @@ class OccupancyForecastService:
             res_qs = res_qs.filter(booked_room_type_id=room_type_id)
 
         # Performans için yalnızca tarih sütunlarını çekip RAM'e alıyoruz
+        # values_list: Ağır Django Model nesneleri oluşturmadan hafif tuple listesi döner.
         reservations = res_qs.values_list("check_in_date", "check_out_date")
 
         # 4. Bellek İçi Optimizasyon (In-Memory Aggregation)
