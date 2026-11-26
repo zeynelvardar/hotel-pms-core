@@ -157,7 +157,7 @@ def _get_tab_filters(current_date: date) -> dict[DashboardTab, Q]:
         DashboardTab.ALL_RECORDS: Q(),
     }
 
-class ReservationDashBoardSelector:
+class ReservationDashboardSelector:
     """
     Tekil Dashboard uç noktası için sekme yönlendirme, 8 sütunlu dinamik filtreleme
     ve whitelist korumalı deterministik sıralama sağlayan sorgu sınıfı.
@@ -166,7 +166,7 @@ class ReservationDashBoardSelector:
     # Sekme bazlı varsayılan sıralamalar (her biri benzersiz 'id' tie-breaker içerir.)
     DEFAULT_TAB_ORDERING: dict[DashboardTab, tuple[str, ...]] = {
         DashboardTab.CHECKED_OUT: ("-check_out_date", "-id"),
-        DashboardTab.CANCELLED: ("-updated_at", "id"),
+        DashboardTab.CANCELLED: ("-updated_at", "-id"),
         DashboardTab.ALL_RECORDS: ("-id",),
     }
     FALLBACK_ORDERING: tuple[str, ...] = ("check_in_date", "id")
