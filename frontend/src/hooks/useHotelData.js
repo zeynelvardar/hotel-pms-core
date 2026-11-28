@@ -1,16 +1,23 @@
 /**
- * useHotelData.js: hotelService.js ile arayüz bileşenlerinin (RoomRack, Dashboard.jsx)
- * arasına yerleşir. Verileri servis dosyasından Cache'e alarak hızlı arayüz
- * kullanımını sağlar.
+ * useHotelData.js:
+ * hotelService.js ile arayüz bileşenleri (Dashboard, RoomRack, Forecast) arasındaki
+ * TanStack Query v5 önbellek, sonsuz kaydırma (infinite scroll) ve mutasyon katmanıdır.
  */
 
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import {
+    useQuery,
+    useInfiniteQuery,
+    useMutation,
+    useQueryClient,
+    keepPreviousData,
+} from '@tanstack/react-query';
 import { hotelService } from '../services/hotelService';
 import toast from 'react-hot-toast';
 
 // ==========================================
-// 0. YARDIMCI HATA ÇÖZÜMLEYİCİ (DRY ERROR PARSER)
+// 0. YARDIMCI FONKSİYONLAR (DRY PARSER & CACHE HELPERS)
 // ==========================================
+
 const FIELD_LABELS = {
     check_in_date: 'Check-in Tarihi',
     check_out_date: 'Check-out Tarihi',
@@ -53,6 +60,38 @@ const extractApiErrorMessage = (error, fallbackMessage = 'İşlem sırasında bi
     return fallbackMessage;
 };
 
+// Aynı anlama gelen filtre nesnelerinin (örn: boş alan veya kenar boşluğu farkı)
+// tek bir TanStack Query cache anahtarına düşmesini sağlar
+const normalizeFilters = (filters = {}) => {
+    const normalized = {};
+    Object.keys(filters)
+        .sort()
+        .forEach((key) => {
+            const rawValue = filters[key];
+            if (rawValue === null || rawValue === undefined) return;
+            const cleaned = typeof rawValue === 'string' ? rawValue.trim() : rawValue;
+            if (cleaned !== '') {
+                normalized[key] = cleaned;
+            }
+        });
+    return normalized;
+};
+
+// DRF pagination 'next' URL'inden sonraki sayfa numarasını hem mutlak hem göreli URL'de güvenli çıkarır
+const extractNextPageParam = (lastPage) => {
+    if (!lastPage?.next) return undefined;
+
+    try {
+        const baseOrigin =
+            typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+        const nextUrl = new URL(lastPage.next, baseOrigin);
+        const nextPage = Number(nextUrl.searchParams.get('page'));
+        return Number.isInteger(nextPage) && nextPage > 1 ? nextPage : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
 // ==========================================
 // 1. ODA & RACK HOOK'LARI
 // ==========================================
@@ -89,7 +128,7 @@ export const useChangeRoomStatus = () => {
         },
         onError: (error) => {
             toast.error(extractApiErrorMessage(error, 'Oda statüsü güncellenemedi.'));
-        }
+        },
     });
 };
 
@@ -105,14 +144,48 @@ export const useRoomTypes = () => {
 // 2. DASHBOARD (OPERASYON PANOSU) HOOK'LARI
 // ==========================================
 
-export const useDashboardReservations = () => useQuery({ queryKey: ['dashboard', 'reservations'], queryFn: hotelService.getReservationsList });
-export const useDashboardArrivals = () => useQuery({ queryKey: ['dashboard', 'arrivals'], queryFn: hotelService.getArrivals });
-export const useDashboardArrivedToday = () => useQuery({ queryKey: ['dashboard', 'arrivedToday'], queryFn: hotelService.getArrived });
-export const useDashboardInHouse = () => useQuery({ queryKey: ['dashboard', 'inHouse'], queryFn: hotelService.getInHouse });
-export const useDashboardDepartures = () => useQuery({ queryKey: ['dashboard', 'departures'], queryFn: hotelService.getDepartures });
-export const useDashboardCheckedOut = () => useQuery({ queryKey: ['dashboard', 'checkedOut'], queryFn: hotelService.getCheckedOut });
-export const useDashboardCancelled = () => useQuery({ queryKey: ['dashboard', 'cancelled'], queryFn: hotelService.getCancelled });
-export const useDashboardAllRecords = () => useQuery({ queryKey: ['dashboard', 'allRecords'], queryFn: hotelService.getAllRecords });
+export const useDashboardReservations = ({
+    tab = 'arrivals',
+    filters = {},
+    ordering = '',
+    pageSize = 100,
+} = {}) => {
+    const normalizedFilters = normalizeFilters(filters);
+    const normalizedOrdering = typeof ordering === 'string' ? ordering.trim() : '';
+
+    return useInfiniteQuery({
+        queryKey: ['dashboard', 'list', tab, normalizedFilters, normalizedOrdering || 'default', pageSize],
+        queryFn: ({ pageParam, signal }) =>
+            hotelService.getDashboardReservations(
+                {
+                    tab,
+                    page: pageParam,
+                    pageSize,
+                    ordering: normalizedOrdering,
+                    ...normalizedFilters,
+                },
+                signal
+            ),
+        initialPageParam: 1,
+        getNextPageParam: extractNextPageParam,
+        enabled: Boolean(tab),
+        staleTime: 1000 * 30,
+        // Uzun oturumlarda eski filtre/sekme 100'lük sayfa yığınlarının RAM biriktirmesini önler
+        gcTime: 1000 * 60 * 5,
+        // Filtre, sıralama veya sekme değişirken tablonun boşalıp sıçramasını önler
+        placeholderData: keepPreviousData,
+    });
+};
+
+export const useDashboardCounts = () => {
+    return useQuery({
+        queryKey: ['dashboard', 'counts'],
+        queryFn: ({ signal }) => hotelService.getDashboardCounts(signal),
+        staleTime: 1000 * 30,
+        // Birden fazla resepsiyon istasyonu aynı anda çalışırken sayaçların güncel kalması için
+        refetchInterval: 1000 * 60,
+    });
+};
 
 export const useAgencyChoices = () => {
     return useQuery({
@@ -132,17 +205,20 @@ export const useCreateReservation = (onSuccessCallBack) => {
     return useMutation({
         mutationFn: hotelService.createReservation,
         onSuccess: () => {
+            // ['dashboard'] ön eki hem aktif sonsuz listeyi hem 4 operasyonel sayacı birlikte yeniler
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            queryClient.invalidateQueries({ queryKey: ['forecast'] });
             toast.success('Rezervasyon başarıyla oluşturuldu.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
-            const errorMsg = extractApiErrorMessage(error, 'Kayıt sırasında beklenmeyen bir doğrulama hatası oluştu.');
+            const errorMsg = extractApiErrorMessage(
+                error,
+                'Kayıt sırasında beklenmeyen bir doğrulama hatası oluştu.'
+            );
             toast.error(`Kayıt Başarısız: ${errorMsg}`, { duration: 5000 });
-        }
+        },
     });
 };
 
@@ -155,14 +231,13 @@ export const useUpdateReservation = (onSuccessCallBack) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            queryClient.invalidateQueries({ queryKey: ['forecast'] });
             toast.success('Rezervasyon güncellendi.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
             const errorMsg = extractApiErrorMessage(error, 'Rezervasyon güncellenemedi.');
             toast.error(`Güncelleme Başarısız: ${errorMsg}`, { duration: 5000 });
-        }
+        },
     });
 };
 
@@ -178,7 +253,7 @@ export const useReservationAction = () => {
         },
         onError: (error) => {
             toast.error(extractApiErrorMessage(error, 'Check-in işlemi gerçekleştirilemedi.'));
-        }
+        },
     });
 
     const checkOutMutation = useMutation({
@@ -191,7 +266,7 @@ export const useReservationAction = () => {
         },
         onError: (error) => {
             toast.error(extractApiErrorMessage(error, 'Check-out işlemi gerçekleştirilemedi.'));
-        }
+        },
     });
 
     const cancelMutation = useMutation({
@@ -200,12 +275,11 @@ export const useReservationAction = () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            queryClient.invalidateQueries({ queryKey: ['forecast'] });
             toast.success('Rezervasyon iptal edildi.');
         },
         onError: (error) => {
             toast.error(extractApiErrorMessage(error, 'İptal işlemi başarısız.'));
-        }
+        },
     });
 
     return {
@@ -234,7 +308,7 @@ export const useUpdateGuest = (onSuccessCallBack) => {
         },
         onError: (error) => {
             toast.error(extractApiErrorMessage(error, 'Misafir bilgileri güncellenemedi.'));
-        }
+        },
     });
 };
 
@@ -260,18 +334,23 @@ export const useNightAudit = () => {
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
             queryClient.invalidateQueries({ queryKey: ['systemDate'] });
+            // Sistem günü ilerleyip toplu No-Show işlendiği için Forecast yalnızca burada anlık yenilenir
             queryClient.invalidateQueries({ queryKey: ['forecast'] });
 
             toast.success(
-                `Gün Sonu Başarılı! Yeni Sistem Günü: ${new Date(data.new_system_date).toLocaleDateString('tr-TR')}\n(${data.no_shows_processed} adet gelmeyen misafir No-Show yapıldı.)`,
+                `Gün Sonu Başarılı! Yeni Sistem Günü: ${new Date(
+                    data.new_system_date
+                ).toLocaleDateString('tr-TR')}\n(${
+                    data.no_shows_processed
+                } adet gelmeyen misafir No-Show yapıldı.)`,
                 { duration: 5000 }
             );
         },
         onError: (error) => {
             toast.error(extractApiErrorMessage(error, 'Gün sonu işlemi (Night Audit) başlatılamadı.'));
-        }
+        },
     });
-};   
+};
 
 // ==========================================
 // 6. RAPORLAMA VE FORECAST HOOK'LARI
@@ -280,14 +359,17 @@ export const useNightAudit = () => {
 export const useOccupancyForecast = (startDate, endDate, roomTypeId = '') => {
     const hasBothDates = Boolean(startDate && endDate);
     const hasNoDates = !startDate && !endDate;
-    // ISO (YYYY-MM-DD) formatı saat dilimi kayması olmadan doğrudan karşılaştırılabilir.
+    // ISO (YYYY-MM-DD) formatı saat dilimi kayması olmadan doğrudan karşılaştırılabilir
     const isDateRangeValid = hasNoDates || (hasBothDates && startDate <= endDate);
 
     return useQuery({
         queryKey: ['forecast', startDate || 'default', endDate || 'default', roomTypeId || 'all'],
-        queryFn: () => hotelService.getOccupancyForecast({ startDate, endDate, roomTypeId }),
+        queryFn: ({ signal }) =>
+            hotelService.getOccupancyForecast({ startDate, endDate, roomTypeId }, signal),
         enabled: isDateRangeValid,
-        staleTime: 1000 * 60, // 1 dakika cache; rezervasyon mutasyonları anında invalidate eder.
-        placeholderData: keepPreviousData, // Filtre değişiminde grafik titremesi engeller. (layout shift.)
+        // Analitik ekran: yalnızca açıkken 5 dakikada bir arka planda sessizce güncellenir
+        staleTime: 1000 * 60 * 5,
+        refetchInterval: 1000 * 60 * 5,
+        placeholderData: keepPreviousData,
     });
 };
