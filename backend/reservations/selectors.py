@@ -29,13 +29,13 @@ from .models import HotelSettings, Reservation, ReservationAgency, ReservationSt
 class DashboardTab(StrEnum):
     """ Operasyon panosundaki geçerli sekme anahtarları """
     ARRIVALS = "arrivals"
-    ARRIVED_TODAY = "arrived-today"
-    IN_HOUSE = "in-house"
+    ARRIVED_TODAY = "arrived_today"
+    IN_HOUSE = "in_house"
     DEPARTURES = "departures"
     RESERVATIONS = "reservations"
-    CHECKED_OUT = "checked-out"
+    CHECKED_OUT = "checked_out"
     CANCELLED = "cancelled"
-    ALL_RECORDS = "all-records"
+    ALL_RECORDS = "all_records"
 
 
 # Python'ın standart .lower() metodu 'İ' harfini iki karakterli (i + combining dot) ürettiği için
