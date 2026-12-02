@@ -229,7 +229,7 @@ class ReservationDashboardSelector:
                 )
 
         # 2. ODA NUMARASI
-        room_number = (filters.get("room_number") or "").strip()
+        room_number = (filters.get("room_number") or filters.get("room") or "").strip()
         if room_number:
             qs = qs.filter(room__room_number__icontains=room_number)
 
