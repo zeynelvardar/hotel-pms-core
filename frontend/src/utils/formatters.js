@@ -114,10 +114,15 @@ export const formatDate = (dateStr) => {
 export const getNextDay = (dateStr) => addDaysISO(dateStr, 1);
 
 /**
- * Kullanıcı girişini anlık olarak GG.AA.YYYY biçimine maskeler.
+ * Kullanıcı girişini anlık olarak GG.AA.YYYY biçimine maskeler. + Gün Ay yazıldıktan sonra yıl tamamlayıcısı eklendi
  */
 export const maskDateInput = (value) => {
-    const digits = value.replace(/\D/g, '').slice(0, 8);
+    let digits = value.replace(/\D/g, '').slice(0, 8);
+
+    // Gün + ay tam olarak tamamlandıysa (4 hane), içinde bulunulan yılı otomatik ekle
+    if (digits.length === 4) {
+        digits += String(new Date().getFullYear());
+    }
 
     if (digits.length <= 2) {
         return digits;
@@ -125,7 +130,7 @@ export const maskDateInput = (value) => {
     if (digits.length <= 4) {
         return `${digits.slice(0, 2)}.${digits.slice(2)}`;
     }
-    return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
+    return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4, 8)}`;
 };
 
 /**
