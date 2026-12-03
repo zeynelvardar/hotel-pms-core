@@ -20,6 +20,8 @@ import calendar
 from typing import Optional
 
 from django.core.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+
 from django.db.models import QuerySet
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -141,8 +143,11 @@ class ReservationViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_200_OK,
             )
-        except Exception as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except DRFValidationError:
+            raise
+        
+        except Exception as e:
+            return Response({"error": "Gün sonu işlemi sırasında beklenmeyen bir hata oluştu."}, status=500)
 
     def _execute_service_action(
         self,

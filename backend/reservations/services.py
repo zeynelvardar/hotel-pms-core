@@ -25,6 +25,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils.dateparse import parse_date
 
+from rest_framework.exceptions import ValidationError
+
 from rooms.models import RoomStatus, Room
 from .models import Reservation, ReservationStatus, HotelSettings
 
@@ -127,14 +129,24 @@ class NightAuditService:
     @staticmethod
     @transaction.atomic
     def execute_end_of_day() -> dict:
-        # Singleton Yapı: Otel genel ayarları veritabanında her zaman pk=1 satırında tutulur.
         settings, _ = HotelSettings.objects.get_or_create(pk=1)
         current_date = settings.system_date
 
-        # 1. Gelmeyen Rezervasyonları (No-Show) Güncelle
-        # Kayıtları tek tek Python belleğine çekip döngüyle kaydetmek yerine
-        # veritabanı seviyesinde tek bir toplu SQL UPDATE sorgusu çalıştırılır.
-        no_shows_count = Reservation.objects.filter(
+        # 0. Check-out kontrolü
+        # Çıkış günü bugün olup hala odada (IN-HOUSE) olan rezervasyon
+        # varsa gün sonu yapılmaz. Bu kontrol hiçbir veri değişmeden önce yapılır.
+        pending_checkouts = Reservation.objects.filter(
+            status=ReservationStatus.IN_HOUSE,
+            check_out_date=current_date,
+        ).exists() # ilk bulduğunu getir, tüm tabloyu taramaz, hızlıdır.
+
+        if pending_checkouts:
+            raise ValidationError(
+                "Check-out edilmemiş odalar var! Gün sonu yapılamaz! Lütfen kontrol edin."
+            )
+
+        # 1. Gelmeyen Rezervasyonları (No-Show) güncelle
+        no_show_counts = Reservation.objects.filter(
             status=ReservationStatus.RESERVED,
             check_in_date__lt=current_date,
         ).update(status=ReservationStatus.NO_SHOW)
@@ -145,7 +157,7 @@ class NightAuditService:
 
         return {
             "new_system_date": settings.system_date,
-            "no_shows_processed": no_shows_count,
+            "no_shows_processed": no_show_counts,
         }
 
 

@@ -31,31 +31,49 @@ const FIELD_LABELS = {
     status: 'Rezervasyon Statüsü',
 };
 
-const extractApiErrorMessage = (error, fallbackMessage = 'İşlem sırasında bir hata oluştu.') => {
-    const data = error?.response?.data;
-    if (!data) return fallbackMessage;
-
-    if (typeof data === 'string') return data;
-    if (data.detail) return Array.isArray(data.detail) ? data.detail[0] : data.detail;
-    if (data.non_field_errors?.[0]) return data.non_field_errors[0];
-
-    // Alan bazlı DRF hatalarını (örn: { check_in_date: ["..."] }) ayıkla
-    if (typeof data === 'object') {
-        const messages = [];
-        for (const [field, value] of Object.entries(data)) {
-            const label = FIELD_LABELS[field];
-            if (Array.isArray(value) && value.length > 0) {
-                messages.push(label ? `${label}: ${value[0]}` : value[0]);
-            } else if (typeof value === 'object' && value !== null) {
-                // Nested serializer (örn: guest: { tc_no: ["..."] }) hataları
-                const nestedFirst = Object.values(value).flat()[0];
-                if (nestedFirst) {
-                    messages.push(label ? `${label}: ${nestedFirst}` : nestedFirst);
-                }
-            }
-        }
-        if (messages.length > 0) return messages.join(' • ');
+// Hata verisi ne şekilde gelirse gelsin (metin, liste, nesne, iç içe nesne)
+// içindeki tüm mesajları düz bir listeye çevirir.
+const collectMessages = (value, label = null) => {
+    // Metin ise: mesajın kendisi. Etiket varsa başına eklenir.
+    if (typeof value === 'string') {
+        return [label ? `${label}: ${value}` : value];
     }
+    // Liste ise: her elemanı tek tek aynı fonksiyondan geçir ve sonuçları birleştir.
+    if (Array.isArray(value)) {
+        return value.flatMap((item) => collectMessages(item, label));
+    }
+    // Nesne ise: her alanı gez. Alanın etiketi varsa onu kullan, yoksa dıştaki etiketi koru.
+    if (value && typeof value === 'object') {
+        return Object.entries(value).flatMap(([field, nested]) =>
+            collectMessages(nested, FIELD_LABELS[field] ?? label)
+        );
+    }
+    // Sayı, null, undefined gibi şeylerden mesaj çıkmaz.
+    return [];
+};
+
+
+const extractApiErrorMessage = (error, fallbackMessage = 'İşlem sırasında bir hata oluştu.') => {
+    // Sunucudan cevap gelmediyse: istek gitti ama cevap yoksa bağlantı sorunudur.
+    if (!error?.response) {
+        return error?.request
+            ? 'Sunucuya ulaşılamadı. Lütfen bağlantınızı kontrol edin.'
+            : fallbackMessage;
+    }
+
+    const data = error.response.data;
+
+    // Django çökünce bazen JSON yerine koca bir HTML sayfası döner. Onu ekrana basma.
+    if (typeof data === 'string' && data.trim().startsWith('<')) {
+        return fallbackMessage;
+    }
+
+    const source = data?.errors ?? data;
+    const messages = collectMessages(source).filter(Boolean);
+    if (messages.length > 0) return messages.join(' • ');
+
+    // "errors" içinden mesaj çıkmadıysa handler'ın genel mesajını kullan.
+    if (typeof data?.message === 'string') return data.message;
 
     return fallbackMessage;
 };
