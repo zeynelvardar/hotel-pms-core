@@ -70,6 +70,25 @@ class ReservationActionService:
         if new_status == ReservationStatus.IN_HOUSE and not reservation.room:
             raise ValueError("Check-in işlemi için önce odaya blokaj atılmalıdır.")
 
+        if new_status == ReservationStatus.IN_HOUSE and reservation.room:
+            room = reservation.room
+            
+            # Check-in yapılamayacak yasaklı veya uygunsuz statüler
+            # (OC: Dolu-Temiz, OD: Dolu-Kirli, OOO: Arızalı, VD: Boş-Kirli)
+            invalid_statuses_for_checkin = [
+                RoomStatus.OC, 
+                RoomStatus.OD, 
+                RoomStatus.OOO, 
+                RoomStatus.VD
+            ]
+
+            if room.status in invalid_statuses_for_checkin or room.status != RoomStatus.VC:
+                raise ValueError(
+                    f"Oda ({room.number}) şu an check-in için uygun değil. "
+                    f"Mevcut Oda Durumu: {room.status}. "
+                    f"Yalnızca Boş-Temiz (VC) odalara check-in yapılabilir!"
+                )
+
         # 3. Rezervasyon Statüsünü Güncelle (State Machine clean() kuralları çalışır)
         reservation.status = new_status
         reservation.save()

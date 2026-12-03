@@ -274,13 +274,29 @@ const ReservationTable = ({
         const isFutureDeparture = item.check_out_date > systemDate;
 
         if (item.status === 'RESERVED') {
+            // Oda durum ve blokaj kontrolleri
+            const hasNoRoom = !item.room_id && !item.room;
+            const roomStatus = item.room_status || item.room?.status;
+            const isRoomDirtyOrInvalid = roomStatus && roomStatus !== 'VC'; // VC dışındaki her şey (VD, OC, OD, OOO) engellenir
+
+            const isDisabled = isCheckingIn || isFutureArrival || hasNoRoom || isRoomDirtyOrInvalid;
+
+            let tooltipText = 'Misafiri Otele Al (Check-in)';
+            if (isFutureArrival) {
+                tooltipText = `Giriş tarihi (${formatDate(item.check_in_date)}) henüz gelmedi!`;
+            } else if (hasNoRoom) {
+                tooltipText = 'Check-in işlemi için önce odaya blokaj atılmalıdır!';
+            } else if (isRoomDirtyOrInvalid) {
+                tooltipText = `Oda durumu (${roomStatus}) check-in için uygun değil. Yalnızca Boş-Temiz (VC) odalara check-in yapılabilir!`;
+            }
+
             return (
                 <button
                   onClick={(e) => { e.stopPropagation(); checkIn(item.id); }}
-                  disabled={isCheckingIn || isFutureArrival}
-                  title={isFutureArrival ? `Giriş tarihi (${formatDate(item.check_in_date)}) henüz gelmedi!` : 'Misafiri Otele Al (Check-in)'}
+                  disabled={isDisabled}
+                  title={tooltipText}
                   className={`p-2 rounded-lg text-white transition-all shadow-sm cursor-pointer hover:scale-105 active:scale-95
-                    ${isFutureArrival ? 'bg-slate-300 text-slate-100 cursor-not-allowed shadow-none' : 'bg-emerald-500 hover:bg-emerald-600' }`}
+                    ${isDisabled ? 'bg-slate-300 text-slate-100 cursor-not-allowed shadow-none' : 'bg-emerald-500 hover:bg-emerald-600'}`}
                 >
                     {isCheckingIn ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />} 
                 </button>
@@ -290,7 +306,7 @@ const ReservationTable = ({
         if (item.status === 'IN_HOUSE') {
             return (
                 <button
-                  onClick={(e) => { e.stopPropagation(); checkOut(item.id) }}
+                  onClick={(e) => { e.stopPropagation(); checkOut(item.id); }}
                   disabled={isCheckingOut || isFutureDeparture}
                   title={isFutureDeparture ? `Çıkış tarihi (${formatDate(item.check_out_date)}) henüz gelmedi!` : `Odayı Kapat (Check-out)`}
                   className={`p-2 rounded-lg text-white transition-all shadow-sm cursor-pointer hover:scale-105 active:scale-95
