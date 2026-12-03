@@ -71,12 +71,12 @@ const DATE_FILTER_KEYS = new Set(['checkIn', 'checkOut']); // Bu Set, filtreleri
 const TABS = [
   { id: 'reservations', apiTab: 'reservations', label: 'Bekleyenler', icon: CalendarDays, countKey: null, baseColor: 'text-indigo-600', activeClass: 'bg-indigo-50 border-indigo-400 text-indigo-800' },
   { id: 'arrivals', apiTab: 'arrivals', label: 'Bugün Gelecekler', icon: LogIn, countKey: 'arrivals', baseColor: 'text-emerald-600', activeClass: 'bg-emerald-50 border-emerald-400 text-emerald-800' },
-  { id: 'arrivedToday', apiTab: 'arrived-today', label: 'Gerçekleşen Girişler', icon: CheckSquare, countKey: 'arrived_today', baseColor: 'text-teal-600', activeClass: 'bg-teal-50 border-teal-400 text-teal-800' },
-  { id: 'inHouse', apiTab: 'in-house', label: 'Konaklayanlar', icon: Users, countKey: 'in_house', baseColor: 'text-blue-600', activeClass: 'bg-blue-50 border-blue-400 text-blue-800' },
+  { id: 'arrivedToday', apiTab: 'arrived_today', label: 'Gerçekleşen Girişler', icon: CheckSquare, countKey: 'arrived_today', baseColor: 'text-teal-600', activeClass: 'bg-teal-50 border-teal-400 text-teal-800' },
+  { id: 'inHouse', apiTab: 'in_house', label: 'Konaklayanlar', icon: Users, countKey: 'in_house', baseColor: 'text-blue-600', activeClass: 'bg-blue-50 border-blue-400 text-blue-800' },
   { id: 'departures', apiTab: 'departures', label: 'Beklenen Çıkışlar', icon: LogOut, countKey: 'departures', baseColor: 'text-amber-600', activeClass: 'bg-amber-50 border-amber-400 text-amber-800' },
-  { id: 'checkedOut', apiTab: 'checked-out', label: 'Ayrılanlar', icon: History, countKey: null, baseColor: 'text-slate-600', activeClass: 'bg-slate-50 border-slate-400 text-slate-800' },
+  { id: 'checkedOut', apiTab: 'checked_out', label: 'Ayrılanlar', icon: History, countKey: null, baseColor: 'text-slate-600', activeClass: 'bg-slate-50 border-slate-400 text-slate-800' },
   { id: 'cancelled', apiTab: 'cancelled', label: 'İptal / No-Show', icon: Ban, countKey: null, baseColor: 'text-rose-600', activeClass: 'bg-rose-50 border-rose-400 text-rose-800' },
-  { id: 'allRecords', apiTab: 'all-records', label: 'Tüm Kayıtlar', icon: Database, countKey: null, baseColor: 'text-slate-400', activeClass: 'bg-slate-100 border-slate-300 text-slate-700' },
+  { id: 'allRecords', apiTab: 'all_records', label: 'Tüm Kayıtlar', icon: Database, countKey: null, baseColor: 'text-slate-400', activeClass: 'bg-slate-100 border-slate-300 text-slate-700' },
 ];
 
 /** UI filtrelerini backend parametrelerine çevirir; boş ve yarım tarihleri atlar. */
