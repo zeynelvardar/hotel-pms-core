@@ -33,6 +33,28 @@ const emptyGuest = () => ({
     gender: 'U'             
 });
 
+const MIN_IDENTITY_LENGTH = 7;
+
+const getIdentityStatus = (identityType, identityNumber) => {
+    if (!identityNumber || identityNumber.length < MIN_IDENTITY_LENGTH) return null;
+
+    const isValid = identityType === 'tc'
+        ? validateTCKN(identityNumber)
+        : validatePassport(identityNumber);
+};
+
+const IDENTITY_INPUT_STYLES = {
+    valid: 'border-emerald-500 focus:ring-emerald-500 bg-emerald-50',
+    invalid: 'border-rose-500 focus:ring-rose-500 bg-rose-50',
+    idle: 'border-slate-300 focus:ring-blue-500',
+};
+
+const IdentitiyStatusIcon = ({ status, size = 16 }) => {
+    if (status === 'valid') return <CheckCircle2 size={size} className="text-emerald-500" />;
+    if (status === 'invalid') return <XCircle size={size} className="text-rose-500" />;
+    return null;
+};
+
 // ============================================================================
 // 3. ANA BİLEŞEN (COMPONENT)
 // ============================================================================
@@ -55,7 +77,6 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     });
     
     const [mainGuest, setMainGuest] = useState(emptyGuest());
-    const [mainIdentityStatus, setMainIdentityStatus] = useState(null); 
     const [extraGuests, setExtraGuests] = useState([]);
     
     // YENİ: Ortak Blokaj Modalı'nın açık/kapalı durumu
@@ -85,6 +106,15 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
         return "Blokajsız Beklet (Havuz)";
     };
 
+    // Durumlar state'te tutulmaz, her render'da mevcut verilerden hesaplanır.
+    const mainIdentityStatus = getIdentityStatus(mainGuest.identityType, mainGuest.identityNumber)
+
+    // Ek misafirler için aynı fonksiyon, dizinin her elemanına uygulanır (sonuç dizisi extraGuests ile aynı sırada.)
+    const extraIdentityStatuses = extraGuests.map(eg => getIdentityStatus(eg.identityType, eg.identityNumber));
+
+    // Tek bayrak: butonun kilidi ve submit koruması bunu kullanır.
+    const hasInvalidIdentity = mainIdentityStatus === 'invalid' || extraIdentityStatuses.includes('invalid');
+
     // ------------------------------------------------------------------------
     // 3.4. YAŞAM DÖNGÜSÜ VE SENKRONİZASYON (EFFECTS)
     // ------------------------------------------------------------------------
@@ -105,23 +135,10 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                 notes: '',
             });
             setMainGuest(emptyGuest());
-            setMainIdentityStatus(null);
             setExtraGuests([]);
             setIsRoomModalOpen(false);
         }
     }, [isOpen, initialRoomId]);
-
-    useEffect(() => {
-        if (!mainGuest.identityNumber || mainGuest.identityNumber.length < 7) {
-            setMainIdentityStatus(null);
-            return;
-        }
-        if (mainGuest.identityType === 'tc') {
-            setMainIdentityStatus(validateTCKN(mainGuest.identityNumber) ? 'valid' : 'invalid');
-        } else {
-            setMainIdentityStatus(validatePassport(mainGuest.identityNumber) ? 'valid' : 'invalid');
-        }
-    }, [mainGuest.identityNumber, mainGuest.identityType]);
 
     useEffect(() => {
         if (!formData.checkIn) return;
@@ -207,6 +224,13 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
         // İş Kuralı 1: Geçersiz kimlik ile kayıt açılamaz
         if (mainIdentityStatus === "invalid") {
             toast.error('Lütfen ana misafir için geçerli bir kimlik giriniz.');
+            return;
+        }
+
+        // İş Kuralı 1.1: Ek misafirlerden birinin kimliği geçersizse kayıt açılmaz.
+        const invalidExtraIndex = extraIdentityStatuses.indexOf('invalid');
+        if (invalidExtraIndex !== -1) {
+            toast.error(`Ek Misafir #${invalidExtraIndex + 1} için geçerli bir kimlik giriniz.`);
             return;
         }
         
@@ -303,10 +327,9 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                 <div>
                                     <label className="block text-xs font-semibold text-slate-600 mb-1">Kimlik Numarası</label>
                                     <div className="relative">
-                                        <input required type="text" name="identityNumber" value={mainGuest.identityNumber} onChange={handleMainGuestChange} maxLength={mainGuest.identityType === 'tc' ? 11 : 15} className={`w-full border rounded-lg p-2 pr-8 text-sm focus:ring-2 outline-none ${mainIdentityStatus === 'invalid' ? 'border-rose-500 focus:ring-rose-500 bg-rose-50' : mainIdentityStatus === 'valid' ? 'border-emerald-500 focus:ring-emerald-500 bg-emerald-50' : 'border-slate-300 focus:ring-blue-500'}`} />
+                                        <input required type="text" name="identityNumber" value={mainGuest.identityNumber} onChange={handleMainGuestChange} maxLength={mainGuest.identityType === 'tc' ? 11 : 15} className={`w-full border rounded-lg p-2 pr-8 text-sm focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[mainIdentityStatus ?? 'idle']}`} />
                                         <div className="absolute inset-y-0 right-2 flex items-center pointer-events-none">
-                                            {mainIdentityStatus === 'valid' && <CheckCircle2 size={16} className="text-emerald-500"/>}
-                                            {mainIdentityStatus === 'invalid' && <XCircle size={16} className="text-rose-500"/>}
+                                            <IdentitiyStatusIcon status={mainIdentityStatus} />
                                         </div>
                                     </div>
                                 </div>
@@ -339,7 +362,20 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                 <select name="identityType" value={eg.identityType} onChange={(e) => handleExtraGuestChange(index, e)} className="w-1/4 border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none bg-white">
                                                     <option value="tc">TC</option><option value="passport">Pasaport</option>
                                                 </select>
-                                                <input type="text" name="identityNumber" value={eg.identityNumber} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Kimlik/Pasaport No" maxLength={15} className="w-3/4 border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none" />
+                                                <div className="w-3/4 relative">
+                                                    <input
+                                                        type="text"
+                                                        name="identityNumber"
+                                                        value={eg.identityNumber}
+                                                        onChange={(e) => handleExtraGuestChange(index, e)}
+                                                        placeholder="Kimlik/Passport No"
+                                                        maxLength={eg.identityNumber === 'tc' ? 11 : 15}
+                                                        className={`w-full border rounded p-1.5 pr-7 text-xs focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[extraIdentityStatuses[index] ?? 'idle']}`}
+                                                    />
+                                                    <div className="absolute inset-y-0 right-2 flex items-center pointer-events-none">
+                                                        <IdentitiyStatusIcon status={extraIdentityStatuses[index]} size={14} />
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
                                     ))}
@@ -462,13 +498,17 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
                 {/* MODAL ALT PANEL (FOOTER) */}
                 <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-3 rounded-b-2xl shrink-0">
-                    <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-lg transition cursor-pointer">
+                    <button 
+                    type="button" 
+                    onClick={onClose} 
+                    className="px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                    >
                         İptal
                     </button>
                     <button
                         form="reservation-form"
                         type="submit"
-                        disabled={createMutation.isPending || mainIdentityStatus === 'invalid' || !formData.bookedRoomTypeId}
+                        disabled={createMutation.isPending || hasInvalidIdentity || !formData.bookedRoomTypeId}
                         className="flex items-center gap-2 px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 rounded-lg shadow-sm transition cursor-pointer"
                     >
                         {createMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
