@@ -117,6 +117,11 @@ export const hotelService = {
         return response.data;
     },
 
+    getReservation: async (id, signal) => {
+    const { data } = await api.get(`/reservations/${id}/`, { signal });
+    return data;
+},
+
     // ==========================================
     // 5. OTEL SİSTEM AKSİYONLARI
     // ==========================================

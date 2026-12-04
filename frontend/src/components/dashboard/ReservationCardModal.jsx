@@ -6,7 +6,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { getNextDay } from '../../utils/formatters';
-import { useUpdateReservation, useReservationAction, useAgencyChoices } from '../../hooks/useHotelData';
+// [DEĞİŞTİ] useReservationDetail import'a eklendi
+import { useUpdateReservation, useReservationAction, useAgencyChoices, useReservationDetail } from '../../hooks/useHotelData';
 import { X, Save, Users, Calendar, Building, CreditCard, FileText, Ban, Loader2, DoorOpen } from 'lucide-react';
 import GuestCardModal from './GuestCardModal';
 import RoomAssignmentModal from './RoomAssignmentModal';
@@ -28,6 +29,13 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // ==========================================
     const { data: agencyChoices, isLoading: isAgenciesLoading } = useAgencyChoices();
 
+    // [YENİ] Modal açılır açılmaz sunucudan bu rezervasyonun güncel halini çeker.
+    const { data: freshReservation } = useReservationDetail(reservationData?.id, isOpen);
+
+    // [YENİ] Taze veri geldiyse onu, henüz gelmediyse (veya hata aldıysa) üst bileşenden
+    // gelen veriyi kullanır. Böylece modal açılışta boş beklemez.
+    const currentData = freshReservation ?? reservationData;
+
     const updateMutation = useUpdateReservation(() => {
         setIsEditing(false);
     });
@@ -38,12 +46,12 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // 3. TÜRETİLMİŞ DURUMLAR
     // ==========================================
     const allGuests = useMemo(() => {
-        if (!reservationData) return [];
+        if (!currentData) return [];
         return [
-            ...(reservationData.guest ? [{ ...reservationData.guest, is_main: true }] : []),
-            ...(reservationData.accompanying_guests || []).map(g => ({ ...g, is_main: false }))
+            ...(currentData.guest ? [{ ...currentData.guest, is_main: true }] : []),
+            ...(currentData.accompanying_guests || []).map(g => ({ ...g, is_main: false }))
         ];
-    }, [reservationData]);
+    }, [currentData]); // [DEĞİŞTİ] reservationData -> currentData
 
     const selectedGuest = useMemo(() => {
         if (!selectedGuestId) return null;
@@ -54,20 +62,22 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // 4. YAŞAM DÖNGÜSÜ (EFFECTS)
     // ==========================================
     useEffect(() => {
-        if (isOpen && reservationData) {
+        // [DEĞİŞTİ] reservationData -> currentData (taze veri gelince form da yenilenir;
+        // kullanıcı düzenleme yapıyorsa !isEditing koruması sayesinde ezilmez)
+        if (isOpen && currentData) {
             if (!isEditing) {
                 setFormData({
-                    id: reservationData.id,
-                    checkIn: reservationData.check_in_date,
-                    checkOut: reservationData.check_out_date,
-                    agency: reservationData.agency || 'DIRECT',
-                    totalPrice: reservationData.total_price || '',
-                    notes: reservationData.notes || '',
-                    status: reservationData.status,
-                    roomId: reservationData.room_id || null, // Backend'den gelen yeni alanı güvenle alır
+                    id: currentData.id,
+                    checkIn: currentData.check_in_date,
+                    checkOut: currentData.check_out_date,
+                    agency: currentData.agency || 'DIRECT',
+                    totalPrice: currentData.total_price || '',
+                    notes: currentData.notes || '',
+                    status: currentData.status,
+                    roomId: currentData.room_id || null, // Backend'den gelen yeni alanı güvenle alır
                     
-                    _displayRoomNumber: reservationData.room_number,
-                    _displayRoomTypeCode: reservationData.booked_room_type_code
+                    _displayRoomNumber: currentData.room_number,
+                    _displayRoomTypeCode: currentData.booked_room_type_code
                 });
             }
         } else if (!isOpen) {
@@ -76,9 +86,9 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
             setIsGuestCardOpen(false);
             setIsRoomModalOpen(false);
         }
-    }, [isOpen, reservationData, isEditing]);
+    }, [isOpen, currentData, isEditing]); // [DEĞİŞTİ] reservationData -> currentData
 
-    if (!isOpen || !reservationData || !formData) return null;
+    if (!isOpen || !currentData || !formData) return null; // [DEĞİŞTİ] reservationData -> currentData
 
     // ==========================================
     // 5. İŞ MANTIĞI & KİLİTLER
@@ -111,17 +121,18 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     };
 
     const handleCancelEdit = () => {
+        // [DEĞİŞTİ] reservationData -> currentData (Vazgeç'e basınca en güncel veriye dönülür)
         setFormData({
-            id: reservationData.id,
-            checkIn: reservationData.check_in_date,
-            checkOut: reservationData.check_out_date,
-            agency: reservationData.agency || 'DIRECT',
-            totalPrice: reservationData.total_price || '',
-            notes: reservationData.notes || '',
-            status: reservationData.status,
-            roomId: reservationData.room_id || null,
-            _displayRoomNumber: reservationData.room_number,
-            _displayRoomTypeCode: reservationData.booked_room_type_code
+            id: currentData.id,
+            checkIn: currentData.check_in_date,
+            checkOut: currentData.check_out_date,
+            agency: currentData.agency || 'DIRECT',
+            totalPrice: currentData.total_price || '',
+            notes: currentData.notes || '',
+            status: currentData.status,
+            roomId: currentData.room_id || null,
+            _displayRoomNumber: currentData.room_number,
+            _displayRoomTypeCode: currentData.booked_room_type_code
         });
         setIsEditing(false);
     };
@@ -185,7 +196,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                                 {getRoomLabel()}
                             </button>
                             <span className="text-xs text-slate-300 opacity-80">
-                                • Statü: {reservationData.status_display}
+                                • Statü: {currentData.status_display} {/* [DEĞİŞTİ] reservationData -> currentData */}
                             </span>
                         </div>
                     </div>

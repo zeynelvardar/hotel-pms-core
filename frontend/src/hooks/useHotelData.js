@@ -212,6 +212,15 @@ export const useAgencyChoices = () => {
     });
 };
 
+export const useReservationDetail = (id, enabled = true) => {
+    return useQuery({
+        queryKey: ['dashboard', 'reservation', id],
+        queryFn: ({ signal }) => hotelService.getReservation(id, signal),
+        enabled: Boolean(id) && enabled,
+        staleTime: 0,
+    });
+};
+
 // ==========================================
 // 3. REZERVASYON AKSİYON HOOK'LARI (Yazma/Değiştirme)
 // ==========================================
@@ -390,3 +399,4 @@ export const useOccupancyForecast = (startDate, endDate, roomTypeId = '') => {
         placeholderData: keepPreviousData,
     });
 };
+
