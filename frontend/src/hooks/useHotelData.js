@@ -188,8 +188,7 @@ export const useDashboardReservations = ({
         getNextPageParam: extractNextPageParam,
         enabled: Boolean(tab),
         staleTime: 1000 * 30,
-        // Uzun oturumlarda eski filtre/sekme 100'lük sayfa yığınlarının RAM biriktirmesini önler
-        gcTime: 1000 * 60 * 5,
+        gcTime: 0,
         // Filtre, sıralama veya sekme değişirken tablonun boşalıp sıçramasını önler
         placeholderData: keepPreviousData,
     });

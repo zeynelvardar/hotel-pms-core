@@ -181,6 +181,8 @@ const Dashboard = () => {
   // ==========================================
   const handleTabChange = (tabId) => {
     if (tabId === activeTab) return;
+
+    
     // Sekmeler arası filtre/sıralama kalıntısı taşınmaz.
     setActiveTab(tabId);
     setFilters(EMPTY_FILTERS);
