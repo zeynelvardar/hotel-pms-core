@@ -41,6 +41,7 @@ const getIdentityStatus = (identityType, identityNumber) => {
     const isValid = identityType === 'tc'
         ? validateTCKN(identityNumber)
         : validatePassport(identityNumber);
+    return isValid ? 'valid' : 'invalid';
 };
 
 const IDENTITY_INPUT_STYLES = {
@@ -108,13 +109,13 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
     // Durumlar state'te tutulmaz, her render'da mevcut verilerden hesaplanır.
     const mainIdentityStatus = getIdentityStatus(mainGuest.identityType, mainGuest.identityNumber)
-
+    
     // Ek misafirler için aynı fonksiyon, dizinin her elemanına uygulanır (sonuç dizisi extraGuests ile aynı sırada.)
     const extraIdentityStatuses = extraGuests.map(eg => getIdentityStatus(eg.identityType, eg.identityNumber));
 
     // Tek bayrak: butonun kilidi ve submit koruması bunu kullanır.
     const hasInvalidIdentity = mainIdentityStatus === 'invalid' || extraIdentityStatuses.includes('invalid');
-
+    
     // ------------------------------------------------------------------------
     // 3.4. YAŞAM DÖNGÜSÜ VE SENKRONİZASYON (EFFECTS)
     // ------------------------------------------------------------------------
@@ -369,7 +370,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                         value={eg.identityNumber}
                                                         onChange={(e) => handleExtraGuestChange(index, e)}
                                                         placeholder="Kimlik/Passport No"
-                                                        maxLength={eg.identityNumber === 'tc' ? 11 : 15}
+                                                        maxLength={eg.identityType === 'tc' ? 11 : 15}
                                                         className={`w-full border rounded p-1.5 pr-7 text-xs focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[extraIdentityStatuses[index] ?? 'idle']}`}
                                                     />
                                                     <div className="absolute inset-y-0 right-2 flex items-center pointer-events-none">
