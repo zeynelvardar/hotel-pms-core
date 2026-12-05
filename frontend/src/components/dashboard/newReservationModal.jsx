@@ -56,6 +56,18 @@ const IdentitiyStatusIcon = ({ status, size = 16 }) => {
     return null;
 };
 
+const buildGuestPayload = (guest) => {
+    const identity = guest.identityNumber.trim();
+    return {
+        first_name: guest.firstName,
+        last_name: guest.lastName,
+        tc_no: guest.identityType === 'tc' ? (identity || null) : null,
+        passport_no: guest.identityType === 'passport' ? (identity || null) : null,
+        birth_date: parseMaskedDateToISO(guest.birthDate) || null,
+        gender: guest.gender,
+    };
+};
+
 // ============================================================================
 // 3. ANA BİLEŞEN (COMPONENT)
 // ============================================================================
@@ -241,25 +253,11 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
             return;
         }
 
-        const mainGuestPayload = {
-            first_name: mainGuest.firstName,
-            last_name: mainGuest.lastName,
-            tc_no: mainGuest.identityType === 'tc' ? mainGuest.identityNumber : null,
-            passport_no: mainGuest.identityType === 'passport' ? mainGuest.identityNumber : null,
-            birth_date: parseMaskedDateToISO(mainGuest.birthDate), 
-            gender: mainGuest.gender
-        };
+        const mainGuestPayload = buildGuestPayload(mainGuest);
 
         const extraGuestsPayload = extraGuests
-            .map(eg => ({
-                first_name: eg.firstName,
-                last_name: eg.lastName,
-                tc_no: eg.identityType === 'tc' ? eg.identityNumber : null,
-                passport_no: eg.identityType === 'passport' ? eg.identityNumber : null,
-                birth_date: parseMaskedDateToISO(eg.birthDate),
-                gender: eg.gender
-            }))
-            .filter(eg => eg.first_name || eg.tc_no || eg.passport_no);
+            .map(buildGuestPayload)
+            .filter(eg => eg.first_name || eg.last_name || eg.tc_no || eg.passport_no);
 
         // Django REST Framework Nested Serializer (FLOATING UYUMLU)
         const payload = {
@@ -328,7 +326,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                 <div>
                                     <label className="block text-xs font-semibold text-slate-600 mb-1">Kimlik Numarası</label>
                                     <div className="relative">
-                                        <input required type="text" name="identityNumber" value={mainGuest.identityNumber} onChange={handleMainGuestChange} maxLength={mainGuest.identityType === 'tc' ? 11 : 15} className={`w-full border rounded-lg p-2 pr-8 text-sm focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[mainIdentityStatus ?? 'idle']}`} />
+                                        <input type="text" name="identityNumber" value={mainGuest.identityNumber} onChange={handleMainGuestChange} maxLength={mainGuest.identityType === 'tc' ? 11 : 15} className={`w-full border rounded-lg p-2 pr-8 text-sm focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[mainIdentityStatus ?? 'idle']}`} />
                                         <div className="absolute inset-y-0 right-2 flex items-center pointer-events-none">
                                             <IdentitiyStatusIcon status={mainIdentityStatus} />
                                         </div>
@@ -336,7 +334,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                 </div>
                                 <div>
                                     <label className="block text-xs font-semibold text-slate-600 mb-1">Doğum Tarihi</label>
-                                    <input required type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="GG.AA.YYYY" maxLength={10} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <input type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="GG.AA.YYYY" maxLength={10} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
                                 </div>
                             </div>
                         </div>

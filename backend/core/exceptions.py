@@ -3,8 +3,15 @@ from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.serializers import as_serializer_error
+
 def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Optional[Response]:
     """Tüm API hatalarını standart kurumsal JSON formatınna dönüştürür."""
+
+    if isinstance(exc, DjangoValidationError):
+        exc = DRFValidationError(detail=as_serializer_error(exc))
 
     response = exception_handler(exc, context) #drf yerleşik fonksiyonu: hata yanıtını yaklar oluşturur.
 

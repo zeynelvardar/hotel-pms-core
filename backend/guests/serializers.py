@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Guest
+from .models import Guest, Gender
 from reservations.models import Reservation
 
 
@@ -47,11 +47,23 @@ class GuestSummarySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+        def validate_gender(self, value):
+            return value or Gender.UNSPECIFIED
+
+        def to_internal_value(self, data):
+            if isinstance(data, dict) and data.get("birth_date") == "":
+                data = data.copy() # gelen request verisini doğrudan değiştirmiyoruz
+                data ["birth_date"] = None
+            return super().to_internal_value(data)
+
         # Nested update işlemlerinde DRF'in ID ve default unique validator zorunluluklarını yönetmek için.
         extra_kwargs = {
             "id": {"read_only": False, "required": False},
-            "tc_no": {"validators": []},
-            "passport_no": {"validators": []},
+            "tc_no": {"validators": [], "required": False, "allow_blank": True, "allow_null": True},
+            "passport_no": {"validators": [], "required": False, "allow_blank": True, "allow_null": True},
+            "birth_date": {"required": False, "allow_null": True},
+            "gender": {"required": False, "allow_blank": True, "allow_null": True},
         }
 
 

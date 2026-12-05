@@ -9,8 +9,9 @@ from rest_framework import serializers
 from django.db import transaction
 from .models import Reservation, ReservationStatus, HotelSettings
 from rooms.models import Room, RoomType, RoomStatus
-from guests.models import Guest
+from guests.models import Guest, Gender
 from guests.serializers import GuestSummarySerializer
+
 
 
 class DashboardReservationSerializer(serializers.ModelSerializer):
@@ -158,10 +159,12 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         if tc_no:
             guest_instance = Guest.objects.filter(tc_no=tc_no).first()
         elif passport_no:
-            guest_instance = Guest.objects.filter(passport_no=passport_no).first()
+            guest_instance = Guest.objects.filter(passport_no=passport_no.strip().upper()).first()
 
         if guest_instance:
             for attr, value in guest_data.items():
+                if value in (None, "", Gender.UNSPECIFIED):
+                    continue
                 setattr(guest_instance, attr, value)
             guest_instance.save()
             return guest_instance

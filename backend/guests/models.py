@@ -4,7 +4,6 @@ ve KBS alanlarını yöneten veritabanı modelidir.
 """
 
 from django.db import models # Django ORM importu
-from django.core.exceptions import ValidationError
 from .validators import validate_tckn, validate_past_date
 
 
@@ -37,7 +36,9 @@ class Guest(models.Model): # Model = bir sınıfın veri tabanı tablosuna dön�
 
     birth_date = models.DateField(
         validators=[validate_past_date],
-        verbose_name="Doğum Tarihi"
+        verbose_name="Doğum Tarihi",
+        null=True,
+        blank=True
     )
 
     gender = models.CharField(
@@ -62,15 +63,6 @@ class Guest(models.Model): # Model = bir sınıfın veri tabanı tablosuna dön�
         verbose_name = "Misafir"
         verbose_name_plural = "Misafirler"
         ordering = ["-created_at"]
-        constraints = [
-            models.CheckConstraint( # tc ve pasaport için database kısıtlamaları.
-                condition=(
-                    (models.Q(tc_no__isnull=False) & ~models.Q(tc_no=""))
-                    |(models.Q(passport_no__isnull=False) & ~models.Q(passport_no=""))  
-                ),
-                name="require_tc_or_passport",
-            )
-        ]
 
     def __str__(self) -> str: # normalde ekranda nesne olarak gözükecek olan guest'i isim soyisim olarak dönmesini sağlar.
         return f"{self.first_name} {self.last_name}"
@@ -86,9 +78,6 @@ class Guest(models.Model): # Model = bir sınıfın veri tabanı tablosuna dön�
 
         super().clean() # models.Model içindeki clean metodunu bizim bu class içindeki ile override ettiğimimizden tekrar çağırmamız gerekiyor.
 
-        # 1. Döküman Bütünlüğü: TC No veya Pasaporttan en az biri olmalı.
-        if not self.tc_no and not self.passport_no:
-            raise ValidationError("Misafir kaydı için TC Kimlik No veya Pasaport No zorunludur.")
 
     def save(self, *args, **kwargs):
         # Admin veya ORM fark etmeksizin tüm doğrulamaları zorunlu kıl.
