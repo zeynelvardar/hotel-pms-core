@@ -24,11 +24,7 @@ class ReservationStatus(models.TextChoices):
     CANCELLED = "CANCELLED", "İptal"
     NO_SHOW = "NO_SHOW", "Gelmedi (No-Show)"
 
-CLOSED_STATUSES = [
-    ReservationStatus.CHECKED_OUT,
-    ReservationStatus.CANCELLED,
-    ReservationStatus.NO_SHOW,
-]
+
 
 class ReservationAgency(models.TextChoices):
     DIRECT = "DIRECT", "Münferit (Walk-in)"
@@ -51,6 +47,12 @@ class Reservation(models.Model):
         booked_room_type_id: int
         get_status_display: Callable[[], str]
         get_agency_display: Callable[[], str]
+
+    CLOSED_STATUSES = [
+        ReservationStatus.CHECKED_OUT,
+        ReservationStatus.CANCELLED,
+        ReservationStatus.NO_SHOW,
+    ]
 
     # --- İLİŞKİLER (RELATIONS) --- #
     guest = models.ForeignKey(
@@ -217,11 +219,7 @@ class Reservation(models.Model):
             )
             if old_instance:
                 # 3.1 Kapalı Kayıtlar Salt Okunur.
-                if old_instance.status in [
-                    ReservationStatus.CHECKED_OUT,
-                    ReservationStatus.CANCELLED,
-                    ReservationStatus.NO_SHOW,
-                ]:
+                if old_instance.status in self.CLOSED_STATUSES:
                     if (
                         self.status != old_instance.status
                         or self.check_in_date != old_instance.check_in_date

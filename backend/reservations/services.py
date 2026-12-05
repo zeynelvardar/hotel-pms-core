@@ -25,11 +25,12 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils.dateparse import parse_date
 
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, NotFound
 
 from rooms.models import RoomStatus, Room
 from .models import Reservation, ReservationStatus, HotelSettings
-
+from guests.services import GuestService
+from .selectors import ReservationDashboardSelector
 
 # ==============================================================================
 # 1. REZERVASYON DURUM GEÇİŞLERİ VE ODA STATÜSÜ OTOMASYONU
@@ -261,3 +262,65 @@ class OccupancyForecastService:
             current_day += timedelta(days=1)
 
         return result_list
+
+# ==============================================================================
+# 4. REZERVASYON EK MİSAFİR YÖNETİM SERİSİ (YENİ)
+# ==============================================================================
+class ReservationGuestService:
+    """
+    Rezervasyonlara ek misafir ekleme operasyonlarının iş kuralları,
+    atomik işlemler ve eşzamanlılık (concurrency) güvenliğiyle yöneten servis.
+    """
+
+    @staticmethod
+    @transaction.atomic
+    def add_accompanying_guest(reservation_id: int, guest_data: dict) -> Reservation:
+        """
+        Güvenli ek misafir ekleme akışı:
+        1. Veritabanına dokunmayan girdi kontrolünü kilitten önce yapar.
+        2. Rezervasyonu row-level kilitler (select_for_update).
+        3. Kapalı statü ve varlık kontrollerini yapar.
+        4. Ortak GuestService upsert mantığıyla misafiri oluşturur / günceller.
+        5. Ana misafir ve mükerrer ek misafir çakışmalarını engeller.
+        6. Güncel rezervasyon nesnesini ilişkileriyle birlikte taze olarak döner.
+        """
+        # 1. Girdi Kontrolü (DB'ye dokunmaz, kilidi boşuna almamak için en başta)
+        if not guest_data:
+            raise ValidationError("Ek misafir bilgileri boş olamaz.")
+
+        # 2. Rezervasyonu Kilitle ve Bul (Pessimistic Locking)
+        reservation = (
+            Reservation.objects.select_for_update(of=("self",))
+            .filter(pk=reservation_id)
+            .first()
+        )
+
+        if not reservation:
+            raise NotFound("Rezervasyon bulunamadı.")
+
+        # 3. Statü Doğrulaması (Kapalı Rezervasyonlara M2M değişiklik yapılamaz)
+        if reservation.status in Reservation.CLOSED_STATUSES:
+            raise ValidationError(
+                "İptal edilmiş, çıkış yapılmış veya no-show statüsündeki rezervasyonlara ek misafir eklenemez."
+            )
+
+        # 4. Misafiri Ortak Upsert Servisi ile İşle (is_main_guest=False)
+        guest = GuestService.get_or_update_guests(guest_data, is_main_guest=False)
+
+        # 5. İş Kuralı Validasyonları
+        # NOT: Aşağıdaki kontrollerden biri hata fırlatırsa @transaction.atomic sayesinde
+        # 4. adımdaki upsert (profil güncellemesi) de geri alınır.
+        # Kural A: Ana misafir, ek misafir olarak eklenemez.
+        if guest.id == reservation.guest_id:
+            raise ValidationError("Ana misafir, ek misafir listesine eklenemez.")
+
+        # Kural B: Mükerrer ek misafir kontrolü (Zaten listede var mı?)
+        if reservation.accompanying_guests.filter(pk=guest.pk).exists():
+            raise ValidationError(f"Bu misafir ({guest}) zaten bu rezervasyonun ek misafir listesinde kayıtlı.")
+
+        # 6. İlişkiyi Kur
+        reservation.accompanying_guests.add(guest)
+
+        # 7. Bayat Veri Koruması: .add() sonrası önbellekte kalan eski M2M listesini
+        # engellemek için kaydı, Dashboard serializer'ının beklediği ortak sorguyla taze çekip dönüyoruz.
+        return ReservationDashboardSelector.get_base_queryset().get(pk=reservation_id)
