@@ -24,6 +24,11 @@ class ReservationStatus(models.TextChoices):
     CANCELLED = "CANCELLED", "İptal"
     NO_SHOW = "NO_SHOW", "Gelmedi (No-Show)"
 
+CLOSED_STATUSES = [
+    ReservationStatus.CHECKED_OUT,
+    ReservationStatus.CANCELLED,
+    ReservationStatus.NO_SHOW,
+]
 
 class ReservationAgency(models.TextChoices):
     DIRECT = "DIRECT", "Münferit (Walk-in)"
