@@ -23,6 +23,7 @@ class GuestReservationHistorySerializer(serializers.ModelSerializer):
             "total_price",
         ]
 
+
 class GuestSummarySerializer(serializers.ModelSerializer):
     """
     Rezervasyon listeleme (Dashboard) ve nested CRUD işlemleri için N+1 korumalı
@@ -47,16 +48,6 @@ class GuestSummarySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-
-        def validate_gender(self, value):
-            return value or Gender.UNSPECIFIED
-
-        def to_internal_value(self, data):
-            if isinstance(data, dict) and data.get("birth_date") == "":
-                data = data.copy() # gelen request verisini doğrudan değiştirmiyoruz
-                data ["birth_date"] = None
-            return super().to_internal_value(data)
-
         # Nested update işlemlerinde DRF'in ID ve default unique validator zorunluluklarını yönetmek için.
         extra_kwargs = {
             "id": {"read_only": False, "required": False},
@@ -66,12 +57,25 @@ class GuestSummarySerializer(serializers.ModelSerializer):
             "gender": {"required": False, "allow_blank": True, "allow_null": True},
         }
 
+    def validate_gender(self, value):
+        return value or Gender.UNSPECIFIED
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            mutable_data = data.copy()
+            # Boş string gelen opsiyonel alanları güvenle None yapıyoruz
+            for field in ["birth_date", "tc_no", "passport_no", "phone", "email"]:
+                if mutable_data.get(field) == "":
+                    mutable_data[field] = None
+            data = mutable_data
+        return super().to_internal_value(data)
+
 
 class GuestSerializer(GuestSummarySerializer):
     """
     Misafir CRM Detay ve Listeleme Serializer'ı (/api/guests/).
-    - total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
-    - reservations: GuestViewSet üzerinde Prefetch ile çekilen geçmiş konaklamalar.
+- total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
+- reservations: GuestViewSet üzerinde Prefetch ile çekilen geçmiş konaklamalar.
     """
     total_stays = serializers.IntegerField(read_only=True, default=0)
     reservations = GuestReservationHistorySerializer(many=True, read_only=True)
