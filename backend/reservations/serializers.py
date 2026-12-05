@@ -142,6 +142,10 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    def _get_or_update_guests(self, guest_data: dict, is_main_guest: bool = False):
+        """Geçiş aşaması için GuestService' yönlendiren adaptör method"""
+        return GuestService.get_or_update_guests(guest_data, is_main_guest)
+
     @transaction.atomic
     def create(self, validated_data: dict) -> Reservation:
         guest_data = validated_data.pop("guest", None)

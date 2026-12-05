@@ -4,7 +4,7 @@ from .models import Guest, Gender
 class GuestService:
 
     @staticmethod
-    def get_or_update_guests(self, guest_data: dict, is_main_guest: bool = False) -> Optional[Guest]:
+    def get_or_update_guests(guest_data: dict, is_main_guest: bool = False) -> Optional[Guest]:
         """
         Mükerrer misafir yaratmamak için TCKN veya Pasaporta göre arar,
         varsa günceller, yoksa yeni profil oluşturur (Upsert Mantığı).
