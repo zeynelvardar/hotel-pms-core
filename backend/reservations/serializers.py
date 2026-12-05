@@ -11,6 +11,7 @@ from .models import Reservation, ReservationStatus, HotelSettings
 from rooms.models import Room, RoomType, RoomStatus
 from guests.models import Guest, Gender
 from guests.serializers import GuestSummarySerializer
+from guests.services import GuestService
 
 
 
@@ -141,36 +142,6 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
 
         return attrs
 
-    def _get_or_update_guests(self, guest_data: dict, is_main_guest: bool = False) -> Optional[Guest]:
-        """
-        Mükerrer misafir yaratmamak için TCKN veya Pasaporta göre arar,
-        varsa günceller, yoksa yeni profil oluşturur (Upsert Mantığı).
-        """
-        if not guest_data:
-            return None
-
-        tc_no = guest_data.get("tc_no")
-        passport_no = guest_data.get("passport_no")
-
-        guest_data.pop("id", None)
-        guest_data["is_main_guest"] = is_main_guest
-
-        guest_instance = None
-        if tc_no:
-            guest_instance = Guest.objects.filter(tc_no=tc_no).first()
-        elif passport_no:
-            guest_instance = Guest.objects.filter(passport_no=passport_no.strip().upper()).first()
-
-        if guest_instance:
-            for attr, value in guest_data.items():
-                if value in (None, "", Gender.UNSPECIFIED):
-                    continue
-                setattr(guest_instance, attr, value)
-            guest_instance.save()
-            return guest_instance
-
-        return Guest.objects.create(**guest_data)
-
     @transaction.atomic
     def create(self, validated_data: dict) -> Reservation:
         guest_data = validated_data.pop("guest", None)
@@ -180,7 +151,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"guest": "Ana misafir bilgileri eksiksiz girilmelidir."})
 
         # 1. Ana Misafiri İşle
-        main_guest = self._get_or_update_guests(guest_data, is_main_guest=True)
+        main_guest = GuestService.get_or_update_guests(guest_data, is_main_guest=True)
         validated_data["guest"] = main_guest
 
         # 2. Rezervasyonu oluştur (Fiziksel room_id null olabilir, sorun yok)
@@ -190,7 +161,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         if accompanying_guests_data:
             acc_guests = []
             for acc_data in accompanying_guests_data:
-                acc_guest = self._get_or_update_guests(acc_data, is_main_guest=False)
+                acc_guest = GuestService.get_or_update_guests(acc_data, is_main_guest=False)
                 if acc_guest and acc_guest.id != main_guest.id:
                     acc_guests.append(acc_guest)
 
@@ -206,7 +177,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
 
         # 1. Ana Misafiri Güncelle (veri geldiyse)
         if guest_data:
-            main_guest = self._get_or_update_guests(guest_data, is_main_guest=True)
+            main_guest = GuestService.get_or_update_guests(guest_data, is_main_guest=True)
             validated_data["guest"] = main_guest
 
         # 2. Rezervasyon verilerini güncelle (Oda Blokajı dahil)
@@ -216,7 +187,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         if accompanying_guests_data is not None:
             acc_guests = []
             for acc_data in accompanying_guests_data:
-                acc_guest = self._get_or_update_guests(acc_data, is_main_guest=False)
+                acc_guest = GuestService.get_or_update_guests(acc_data, is_main_guest=False)
                 if acc_guest and acc_guest.id != reservation.guest_id:
                     acc_guests.append(acc_guest)
 
