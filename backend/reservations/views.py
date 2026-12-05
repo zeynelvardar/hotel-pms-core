@@ -34,8 +34,8 @@ from core.pagination import StandardResultsSetPagination
 from .models import HotelSettings, Reservation, ReservationAgency, ReservationStatus
 from .selectors import DashboardCountSelector, ReservationDashboardSelector
 from .serializers import DashboardReservationSerializer, ReservationCreateUpdateSerializer
-from .services import NightAuditService, OccupancyForecastService, ReservationActionService
-
+from .services import NightAuditService, OccupancyForecastService, ReservationActionService, ReservationGuestService
+from guests.serializers import GuestSummarySerializer
 
 class ReservationViewSet(viewsets.ModelViewSet):
     """
@@ -179,3 +179,31 @@ class ReservationViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="cancel")
     def cancel(self, request: Request, pk: Optional[str] = None) -> Response:
         return self._execute_service_action(pk, ReservationStatus.RESERVED, ReservationStatus.CANCELLED)
+
+    @action(detail=True, methods=["post"], url_path="accompanying-guests")
+    def add_accompanying_guest(self, request: Request, pk: Optional[str] = None) -> Response:
+        """
+        Rezervsayona yeni ek misafir ekler.
+        POST /api/reservations/{id}/accompanying-guests/
+        """
+        # 1. Gelen veriyi GuestSummarySerializer ile TCKN/Passport kurallarına göre doğrula
+        serializer = GuestSummarySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            # 2. Servis katmanından güvenli, atomik ek misafir ekleme operasyonunu çalıştırır
+            updated_reservation = ReservationGuestService.add_accompanying_guest(
+                reservation_id=pk,
+                guest_data=serializer.validated_data
+            )
+            # 3. Sonucu DashboardReservationSerializer ile taze ve eksiksiz olarak 201 statüsüyle dön
+            response_serializer = DashboardReservationSerializer(updated_reservation)
+            return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+        except ValidationError as exc:
+            error_data = exc.message_dict if hasattr(exc, "message_dict") else {"detail": list(exc)}
+            return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
+        except DRFValidationError:
+            raise
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
