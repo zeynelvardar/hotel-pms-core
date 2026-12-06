@@ -180,7 +180,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
     def cancel(self, request: Request, pk: Optional[str] = None) -> Response:
         return self._execute_service_action(pk, ReservationStatus.RESERVED, ReservationStatus.CANCELLED)
 
-    @action(detail=True, methods=["post"], url_path="accompanying-guests")
+    @action(detail=True, methods=["post"], url_path="accompanying-guests", url_name="accompanying-guests")
     def add_accompanying_guest(self, request: Request, pk: Optional[str] = None) -> Response:
         """
         Rezervsayona yeni ek misafir ekler.
