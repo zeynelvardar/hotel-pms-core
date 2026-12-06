@@ -1,12 +1,12 @@
 /**
- * GuestCardModal (Misafir Profili / KBS Kartı)
- * Sektörel PMS mantığında CRM ve KBS verilerini yöneten tekil profildir.
+- GuestCardModal (Misafir Profili / KBS Kartı)
+- Sektörel PMS mantığında CRM ve KBS verilerini yöneten tekil profildir.
  */
 
 import { useState, useEffect } from 'react';
 import { maskDateInput, parseMaskedDateToISO } from '../../utils/formatters';
 import { validateTCKN, validatePassport } from '../../utils/validators';
-import { useUpdateGuest } from '../../hooks/useHotelData';
+import { useAddAccompanyingGuest, useUpdateGuest } from '../../hooks/useHotelData';
 import { X, Save, User, Mail, Phone, Hash, CalendarDays, CheckCircle2, XCircle, Loader2, ShieldCheck, Info } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -16,17 +16,36 @@ const toDDMMYYYY = (isoDate) => {
     return `${d}.${m}.${y}`;
 };
 
-const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
-    const [formData, setFormData] = useState(null);
-    const [isEditing, setIsEditing] = useState(false);
+const EMPTY_GUEST_FORM = {
+    firstName: '',
+    lastName: '',
+    identityType: 'tc',
+    identityNumber: '',
+    birthDate: '',
+    gender: 'U',
+    email: '',
+    phone: ''
+};
+
+const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId }) => {
+    const isCreateMode = !guestData;
+
+    const [formData, setFormData] = useState(() => {
+        return isCreateMode ? EMPTY_GUEST_FORM : null;
+    });
+    const [isEditing, setIsEditing] = useState(isCreateMode);
     const [identityStatus, setIdentityStatus] = useState(null);
 
     const updateGuestMutation = useUpdateGuest(() => {
         setIsEditing(false);
     });
 
+    const addGuestMutation = useAddAccompanyingGuest(reservationId, () => {
+        onClose();
+    });
+
     useEffect(() => {
-        if (isOpen && guestData && !isEditing) {
+        if (isOpen && !isCreateMode && !isEditing && guestData) {
             setFormData({
                 id: guestData.id,
                 firstName: guestData.first_name || '',
@@ -40,7 +59,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
             });
             setIdentityStatus(null);
         }
-    }, [isOpen, guestData, isEditing]);
+    }, [isOpen, guestData, isEditing, isCreateMode]);
 
     useEffect(() => {
         if (!formData?.identityNumber || formData.identityNumber.length < 7) {
@@ -75,18 +94,24 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
         }
 
         const payload = {
-            first_name: formData.firstName,
-            last_name: formData.lastName,
-            tc_no: formData.identityType === 'tc' ? formData.identityNumber : null,
-            passport_no: formData.identityType === 'passport' ? formData.identityNumber : null,
-            birth_date: parseMaskedDateToISO(formData.birthDate),
+            first_name: formData.firstName.trim(),
+            last_name: formData.lastName.trim(),
+            tc_no: formData.identityType === 'tc' && formData.identityNumber?.trim() ? formData.identityNumber.trim() : null,
+            passport_no: formData.identityType === 'passport' && formData.identityNumber?.trim() ? formData.identityNumber.trim() : null,
+            birth_date: parseMaskedDateToISO(formData.birthDate) || null,
             gender: formData.gender,
-            email: formData.email,
-            phone: formData.phone
+            email: formData.email?.trim() || null,
+            phone: formData.phone?.trim() || null
         };
-
-        updateGuestMutation.mutate({ id: formData.id, data: payload });
+        
+        if (isCreateMode) {
+            addGuestMutation.mutate(payload);
+        } else {
+            updateGuestMutation.mutate({ id: formData.id, data: payload });
+        }
     };
+
+    const isPending = isCreateMode ? addGuestMutation.isPending : updateGuestMutation.isPending;
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
@@ -100,12 +125,14 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
                         </div>
                         <div>
                             <h2 className="text-lg font-bold text-slate-800">
-                                {formData.firstName} {formData.lastName}
+                                {isCreateMode ? 'Yeni Misafir' : `${formData.firstName} ${formData.lastName}`}
                             </h2>
-                            <p className="text-xs font-semibold text-slate-500 flex items-center gap-1">
-                                <ShieldCheck size={12} className="text-emerald-500"/>
-                                Misafir Profili (ID: {formData.id})
-                            </p>
+                            {!isCreateMode && (
+                                <p className="text-xs font-semibold text-slate-500 flex items-center gap-1">
+                                    <ShieldCheck size={12} className="text-emerald-500"/>
+                                    Misafir Profili (ID: {formData.id})
+                                </p>
+                            )}
                         </div>
                     </div>
                     <button onClick={onClose} className="p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-800 rounded-full transition cursor-pointer">
@@ -115,7 +142,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
 
                 {/* Body */}
                 <div className="p-6 overflow-y-auto custom-scrollbar bg-white">
-                    {isReadOnly && !isEditing && (
+                    {!isCreateMode && isReadOnly && !isEditing && (
                         <div className="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2">
                             <Info size={16} className="text-amber-600 mt-0.5" />
                             <p className="text-xs font-medium text-amber-700 leading-relaxed">
@@ -128,7 +155,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
                         <h3 className="text-sm font-bold uppercase tracking-wider text-blue-600">
                             Kimlik & İletişim Bilgileri
                         </h3>
-                        {!isReadOnly && !isEditing && (
+                        {!isCreateMode && !isReadOnly && !isEditing && (
                             <button 
                                 type="button" 
                                 onClick={() => setIsEditing(true)} 
@@ -180,7 +207,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1"><CalendarDays size={12}/> Doğum Tarihi</label>
-                                <input required type="text" name="birthDate" value={formData.birthDate} onChange={handleBirthDateChange} disabled={!isEditing} placeholder="GG.AA.YYYY" maxLength={10} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-slate-50 disabled:text-slate-500 outline-none" />
+                                <input type="text" name="birthDate" value={formData.birthDate} onChange={handleBirthDateChange} disabled={!isEditing} placeholder="GG.AA.YYYY" maxLength={10} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-slate-50 disabled:text-slate-500 outline-none" />
                             </div>
                         </div>
 
@@ -203,17 +230,21 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly }) => {
                 <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-3 rounded-b-2xl">
                     {isEditing ? (
                         <>
-                            <button type="button" onClick={() => setIsEditing(false)} className="px-4 py-2 text-sm font-bold text-slate-500 hover:bg-slate-200 rounded-lg transition cursor-pointer">
+                            <button 
+                                type="button" 
+                                onClick={() => isCreateMode ? onClose() : setIsEditing(false)} 
+                                className="px-4 py-2 text-sm font-bold text-slate-500 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                            >
                                 Vazgeç
                             </button>
                             <button 
                                 form="guest-profile-form" 
                                 type="submit" 
-                                disabled={updateGuestMutation.isPending || identityStatus === 'invalid'} 
+                                disabled={isPending || identityStatus === 'invalid'} 
                                 className="flex items-center gap-1.5 px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 rounded-lg shadow-sm transition cursor-pointer"
                             >
-                                {updateGuestMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                                Profili Kaydet
+                                {isPending ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                                {isCreateMode ? 'Misafiri Ekle' : 'Profili Kaydet'}
                             </button>
                         </>
                     ) : (
