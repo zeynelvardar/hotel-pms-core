@@ -338,6 +338,22 @@ export const useUpdateGuest = (onSuccessCallBack) => {
     });
 };
 
+export const useAddAccompanyingGuest = (onSuccessCallBack) => {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ reservationId, data }) => hotelService.addAccompanyingGuest(reservationId, data),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            toast.success('Ek misafir başarıyla eklendi.');
+            if (onSuccessCallBack) onSuccessCallBack();
+        },
+        onError: (error) => {
+            toast.error(extractApiErrorMessage(error, 'Ek misafir eklenemedi.'));
+        },
+    });
+};
+
 // ==========================================
 // 5. SİSTEM GÜNÜ & NIGHT AUDIT HOOK'U
 // ==========================================

@@ -120,7 +120,12 @@ export const hotelService = {
     getReservation: async (id, signal) => {
     const { data } = await api.get(`/reservations/${id}/`, { signal });
     return data;
-},
+    },
+
+    addAccompanyingGuest: async (reservationId, data) => {
+        const response = await api.post(`reservations/${reservationId}/accompanying-guests/`, data);
+        return response.data;
+    },
 
     // ==========================================
     // 5. OTEL SİSTEM AKSİYONLARI
