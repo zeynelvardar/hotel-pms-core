@@ -40,7 +40,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
         setIsEditing(false);
     });
 
-    const addGuestMutation = useAddAccompanyingGuest(reservationId, () => {
+    const addGuestMutation = useAddAccompanyingGuest(() => {
         onClose();
     });
 
@@ -103,9 +103,8 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
             email: formData.email?.trim() || null,
             phone: formData.phone?.trim() || null
         };
-        
         if (isCreateMode) {
-            addGuestMutation.mutate(payload);
+            addGuestMutation.mutate({ reservationId, data: payload });
         } else {
             updateGuestMutation.mutate({ id: formData.id, data: payload });
         }

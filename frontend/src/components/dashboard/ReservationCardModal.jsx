@@ -1,14 +1,13 @@
 /**
- * ReservationCardModal (Stay Card)
- * Rezervasyonun kontrat (tarih, acenta, fiyat, not, ODA BLOKAJI) detaylarını yönetir.
- * Odadaki misafirleri listeler ve çift tıklamayla GuestCardModal'ı tetikler.
+- ReservationCardModal (Stay Card)
+- Rezervasyonun kontrat (tarih, acenta, fiyat, not, ODA BLOKAJI) detaylarını yönetir.
+- Odadaki misafirleri listeler ve çift tıklamayla GuestCardModal'ı tetikler.
  */
 
 import { useState, useEffect, useMemo } from 'react';
 import { getNextDay } from '../../utils/formatters';
-// [DEĞİŞTİ] useReservationDetail import'a eklendi
 import { useUpdateReservation, useReservationAction, useAgencyChoices, useReservationDetail } from '../../hooks/useHotelData';
-import { X, Save, Users, Calendar, Building, CreditCard, FileText, Ban, Loader2, DoorOpen } from 'lucide-react';
+import { X, Save, Users, Calendar, Building, CreditCard, FileText, Ban, Loader2, DoorOpen, UserPlus } from 'lucide-react';
 import GuestCardModal from './GuestCardModal';
 import RoomAssignmentModal from './RoomAssignmentModal';
 
@@ -22,18 +21,15 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // Alt Modallar
     const [selectedGuestId, setSelectedGuestId] = useState(null);
     const [isGuestCardOpen, setIsGuestCardOpen] = useState(false);
+    const [isAddGuestOpen, setIsAddGuestOpen] = useState(false);
     const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
 
     // ==========================================
     // 2. SUNUCU SORGULARI VE MUTASYONLAR
     // ==========================================
     const { data: agencyChoices, isLoading: isAgenciesLoading } = useAgencyChoices();
-
-    // [YENİ] Modal açılır açılmaz sunucudan bu rezervasyonun güncel halini çeker.
     const { data: freshReservation } = useReservationDetail(reservationData?.id, isOpen);
 
-    // [YENİ] Taze veri geldiyse onu, henüz gelmediyse (veya hata aldıysa) üst bileşenden
-    // gelen veriyi kullanır. Böylece modal açılışta boş beklemez.
     const currentData = freshReservation ?? reservationData;
 
     const updateMutation = useUpdateReservation(() => {
@@ -51,7 +47,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
             ...(currentData.guest ? [{ ...currentData.guest, is_main: true }] : []),
             ...(currentData.accompanying_guests || []).map(g => ({ ...g, is_main: false }))
         ];
-    }, [currentData]); // [DEĞİŞTİ] reservationData -> currentData
+    }, [currentData]);
 
     const selectedGuest = useMemo(() => {
         if (!selectedGuestId) return null;
@@ -62,8 +58,6 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // 4. YAŞAM DÖNGÜSÜ (EFFECTS)
     // ==========================================
     useEffect(() => {
-        // [DEĞİŞTİ] reservationData -> currentData (taze veri gelince form da yenilenir;
-        // kullanıcı düzenleme yapıyorsa !isEditing koruması sayesinde ezilmez)
         if (isOpen && currentData) {
             if (!isEditing) {
                 setFormData({
@@ -74,7 +68,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                     totalPrice: currentData.total_price || '',
                     notes: currentData.notes || '',
                     status: currentData.status,
-                    roomId: currentData.room_id || null, // Backend'den gelen yeni alanı güvenle alır
+                    roomId: currentData.room_id || null,
                     
                     _displayRoomNumber: currentData.room_number,
                     _displayRoomTypeCode: currentData.booked_room_type_code
@@ -84,11 +78,12 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
             setIsEditing(false);
             setSelectedGuestId(null);
             setIsGuestCardOpen(false);
+            setIsAddGuestOpen(false);
             setIsRoomModalOpen(false);
         }
-    }, [isOpen, currentData, isEditing]); // [DEĞİŞTİ] reservationData -> currentData
+    }, [isOpen, currentData, isEditing]);
 
-    if (!isOpen || !currentData || !formData) return null; // [DEĞİŞTİ] reservationData -> currentData
+    if (!isOpen || !currentData || !formData) return null;
 
     // ==========================================
     // 5. İŞ MANTIĞI & KİLİTLER
@@ -96,7 +91,6 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     const isReadOnly = ['CHECKED_OUT', 'CANCELLED', 'NO_SHOW'].includes(formData.status);
     const isCheckInLocked = formData.status === 'IN_HOUSE';
 
-    // UI Koruması: ID varsa veya ekranda numarası gösteriliyorsa oda atanmıştır
     const getRoomLabel = () => {
         if (formData.roomId || formData._displayRoomNumber) {
             return formData._displayRoomNumber ? `${formData._displayRoomNumber} Numaralı Oda` : "Yeni Oda Atandı";
@@ -121,7 +115,6 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     };
 
     const handleCancelEdit = () => {
-        // [DEĞİŞTİ] reservationData -> currentData (Vazgeç'e basınca en güncel veriye dönülür)
         setFormData({
             id: currentData.id,
             checkIn: currentData.check_in_date,
@@ -196,7 +189,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                                 {getRoomLabel()}
                             </button>
                             <span className="text-xs text-slate-300 opacity-80">
-                                • Statü: {currentData.status_display} {/* [DEĞİŞTİ] reservationData -> currentData */}
+                                Statü: {currentData.status_display}
                             </span>
                         </div>
                     </div>
@@ -289,6 +282,16 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                                 <Users size={16} className="text-blue-500"/> Odadaki Misafirler
                             </h3>
+                            {!isReadOnly && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsAddGuestOpen(true)}
+                                    className="flex items-center gap-1 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                                >
+                                    <UserPlus size={14} />
+                                    Misafir Ekle
+                                </button>
+                            )}
                         </div>
 
                         <div className="space-y-3 flex-1">
@@ -338,6 +341,16 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                     isReadOnly={isReadOnly}
                 />
             )} 
+
+            {isAddGuestOpen && (
+                <GuestCardModal
+                    isOpen={isAddGuestOpen}
+                    onClose={() => setIsAddGuestOpen(false)}
+                    guestData={null}
+                    reservationId={currentData.id}
+                    isReadOnly={false}
+                />
+            )}
 
             {isRoomModalOpen && (
                 <RoomAssignmentModal
