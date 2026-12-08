@@ -2,7 +2,7 @@ from typing import Any, Optional
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
-
+from rest_framework.exceptions import APIException
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.serializers import as_serializer_error
@@ -28,7 +28,7 @@ def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Optiona
         elif response.status_code == status.HTTP_401_UNAUTHORIZED:
             customized_data["message"] = "Oturum süreniz dolmuş veya yetkiniz yok."
         elif response.status_code == status.HTTP_403_FORBIDDEN:
-            customized_data["message"] = "egBu işlemi gerçekleştirmek için yetkiniz bulunmuyor."
+            customized_data["message"] = "Bu işlemi gerçekleştirmek için yetkiniz bulunmuyor."
         elif response.status_code == status.HTTP_404_NOT_FOUND:
             customized_data["message"] = "İstenen kayıt bulunamadı."
         elif response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR:
@@ -37,3 +37,24 @@ def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Optiona
         response.data = customized_data
 
     return response
+
+
+class GuestIdentityConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "Bu kimlik bilgisine sahip bir misafir zaten mevcut"
+    default_code = "guest_identity_conflict"
+
+    def __init__(self, detail=None, code=None, existing_guest=None):
+        if detail is None:
+            detail = self.default_detail
+        if code is None:
+            code = self.default_code
+
+        if isinstance(detail, (dict, list)):
+            self.detail = detail
+        else:
+            self.detail = {
+                "detail": detail,
+                "code": code,
+                "existing_guest": existing_guest
+            }
