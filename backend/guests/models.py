@@ -50,11 +50,6 @@ class Guest(models.Model): # Model = bir sınıfın veri tabanı tablosuna dön�
 
     email = models.EmailField(blank=True, null=True, verbose_name="E-posta")
     phone = models.CharField(max_length=20, blank=True, null=True, verbose_name="Telefon")
-    is_main_guest = models.BooleanField(
-        default=True,
-        help_text="Rezervasyondan sorumlu ana misafir mi?",
-        verbose_name="Ana Misafir"
-    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
