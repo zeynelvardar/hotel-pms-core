@@ -1,7 +1,7 @@
 /**
- * useHotelData.js:
- * hotelService.js ile arayüz bileşenleri (Dashboard, RoomRack, Forecast) arasındaki
- * TanStack Query v5 önbellek, sonsuz kaydırma (infinite scroll) ve mutasyon katmanıdır.
+- useHotelData.js:
+- hotelService.js ile arayüz bileşenleri (Dashboard, RoomRack, Forecast) arasındaki
+- TanStack Query v5 önbellek, sonsuz kaydırma (infinite scroll) ve mutasyon katmanıdır.
  */
 
 import {
@@ -12,6 +12,7 @@ import {
     keepPreviousData,
 } from '@tanstack/react-query';
 import { hotelService } from '../services/hotelService';
+import { isGuestIdentityConflict } from '../utils/guestConflict';
 import toast from 'react-hot-toast';
 
 // ==========================================
@@ -145,6 +146,7 @@ export const useChangeRoomStatus = () => {
             toast.success('Oda statüsü başarıyla güncellendi.');
         },
         onError: (error) => {
+            if (isGuestIdentityConflict(error)) return;
             toast.error(extractApiErrorMessage(error, 'Oda statüsü güncellenemedi.'));
         },
     });
@@ -239,6 +241,9 @@ export const useCreateReservation = (onSuccessCallBack) => {
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
+            // Kimlik çakışması modal tarafında kullanıcıya sorulur; genel hata toast'ı gösterilmez.
+            if (isGuestIdentityConflict(error)) return;
+
             const errorMsg = extractApiErrorMessage(
                 error,
                 'Kayıt sırasında beklenmeyen bir doğrulama hatası oluştu.'
@@ -333,6 +338,8 @@ export const useUpdateGuest = (onSuccessCallBack) => {
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
+            // 409 kimlik çakışması ilgili arayüzde yönetilir; çift toast çıkmasını engeller.
+            if (isGuestIdentityConflict(error)) return;
             toast.error(extractApiErrorMessage(error, 'Misafir bilgileri güncellenemedi.'));
         },
     });
@@ -349,6 +356,8 @@ export const useAddAccompanyingGuest = (onSuccessCallBack) => {
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
+            // 409 kimlik çakışması ilgili arayüzde yönetilir; çift toast çıkmasını engeller.
+            if (isGuestIdentityConflict(error)) return;
             toast.error(extractApiErrorMessage(error, 'Ek misafir eklenemedi.'));
         },
     });
@@ -415,4 +424,3 @@ export const useOccupancyForecast = (startDate, endDate, roomTypeId = '') => {
         placeholderData: keepPreviousData,
     });
 };
-
