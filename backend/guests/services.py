@@ -4,15 +4,15 @@ from django.db.utils import IntegrityError
 from .models import Guest, Gender
 from core.exceptions import GuestIdentityConflict
 
+
 class GuestService:
-    
-    @staticmethod # gelen tckn-passport bilgisini standardize eder.
+
+    @staticmethod  # gelen tckn-passport bilgisini standardize eder.
     def normalize_identifier(value: Optional[str]) -> Optional[str]:
         if not value:
             return None
         cleaned = value.strip()
         return cleaned.upper() if cleaned else None
-
 
     @staticmethod
     def mask_identifier(value: Optional[str]) -> Optional[str]:
@@ -27,18 +27,58 @@ class GuestService:
             return True
 
         def normalize(text: str) -> str:
-            return text.strip().lower().replace('İ', 'i').replace('ı', 'i').replace('Ş', 's').replace('ş', 's').replace('Ğ', 'g').replace('ğ', 'g').replace('Ü', 'u').replace('ü', 'u').replace('Ö', 'o').replace('ö', 'o').replace('Ç', 'c').replace('ç', 'c')
+            return (
+                text.strip().lower()
+                .replace('İ', 'i').replace('ı', 'i')
+                .replace('Ş', 's').replace('ş', 's')
+                .replace('Ğ', 'g').replace('ğ', 'g')
+                .replace('Ü', 'u').replace('ü', 'u')
+                .replace('Ö', 'o').replace('ö', 'o')
+                .replace('Ç', 'c').replace('ç', 'c')
+            )
 
         return normalize(db_value) == normalize(incoming_value)
 
+    @classmethod
+    def _find_by_identity(
+        cls, tc_no: Optional[str], passport_no: Optional[str], lock: bool = False
+    ) -> Optional[Guest]:
+        """TCKN öncelikli, yoksa pasaport ile kayıt arar. lock=True ise satırı kilitler."""
+        queryset = Guest.objects.select_for_update() if lock else Guest.objects
+        if tc_no:
+            return queryset.filter(tc_no=tc_no).first()
+        if passport_no:
+            return queryset.filter(passport_no=passport_no).first()
+        return None
+
+    @classmethod
+    def _assert_identity_match(cls, existing_guest: Guest, guest_data: Dict[str, Any]) -> None:
+        """Bulunan kaydın isim bilgisi gelen veriyle uyuşmuyorsa 409 fırlatır."""
+        name_matches = (
+            cls.check_name_match(existing_guest.first_name, guest_data.get("first_name"))
+            and cls.check_name_match(existing_guest.last_name, guest_data.get("last_name"))
+        )
+        if name_matches:
+            return
+
+        masked_tc = cls.mask_identifier(existing_guest.tc_no or existing_guest.passport_no)
+        raise GuestIdentityConflict(
+            detail="Bu kimlik numarası başka bir misafire ait.",
+            existing_guest={
+                "id": existing_guest.id,
+                "first_name": existing_guest.first_name,
+                "last_name": existing_guest.last_name,
+                "tc_no": masked_tc,
+            },
+        )
 
     @classmethod
     @transaction.atomic
     def resolve_guest(cls, guest_data: Dict[str, Any]) -> Guest:
         """
-        Misafiri çözer: 
-        - id varsa ve eşleşiyorsa döndürür.
-        - TCKN / Pasaport varsa bulur, isim uyuşmazlığında 409 (GuestIdentityConflict) patlatır.
+        Misafiri çözer (mevcut kaydı asla güncellemez):
+        - id varsa ve kimlik (TCKN/pasaport) uyuşuyorsa kaydı döndürür.
+        - TCKN / Pasaport ile bulunursa isim kontrolü yapar; uyuşmazlıkta 409 fırlatır.
         - Yoksa race-condition korumalı yeni kayıt açar.
         """
         if not guest_data:
@@ -48,82 +88,39 @@ class GuestService:
         tc_no = cls.normalize_identifier(guest_data.get("tc_no"))
         passport_no = cls.normalize_identifier(guest_data.get("passport_no"))
 
-        incoming_first_name = guest_data.get("first_name")
-        incoming_last_name = guest_data.get("last_name")
-
-        existing_guest = None
-
-        # 1. Eğer payload'da ID varsa, önce ID ile arayalım (K3)
+        # 1. ID ile arama: kimlik de uyuşuyorsa doğrudan döndür
         if guest_id:
-            existing_guest = Guest.objects.filter(id=guest_id).first()
-            if existing_guest:
-                # ID ile bulunan kayıt, gelen TCKN ve Pasaport ile uyuşuyorsa direkt döndür
-                if (tc_no and existing_guest.tc_no == tc_no) or (passport_no and existing_guest.passport_no == passport_no):
-                    return existing_guest
-                # Eğer kimlikler uyuşmuyorsa ID geçersiz sayılır veya hata dönebilir, devam edip kimlikten arayacağız.
-        
-        # 2. TCKN veya Pasaport ile veritabanında arama yapalım (Race Condition için select_for_update)
-        if tc_no:
-            existing_guest = Guest.objects.select_for_update().filter(tc_no=tc_no).first()
-        elif passport_no:
-            existing_guest = Guest.objects.select_for_update().filter(passport_no=passport_no).first()
+            by_id = Guest.objects.filter(id=guest_id).first()
+            if by_id and (
+                (tc_no and by_id.tc_no == tc_no)
+                or (passport_no and by_id.passport_no == passport_no)
+            ):
+                return by_id
+            # Kimlik uyuşmuyorsa ID geçersiz sayılır; kimlik üzerinden aramaya devam edilir.
 
-
-        # 3. Eşleşen bir kayıt bulunuyorsa
+        # 2. Kimlik ile arama (satır kilidi ile race condition koruması)
+        existing_guest = cls._find_by_identity(tc_no, passport_no, lock=True)
         if existing_guest:
-            # Ad veya soyad uyuşmazlığı kontrolü
-            name_matches = (
-                cls.check_name_match(existing_guest.first_name, incoming_first_name) and
-                cls.check_name_match(existing_guest.last_name, incoming_last_name)
-            )
-
-            if not name_matches:
-                # İsimler farklı -> Kör güncelleme YAPMIYORUZ, 409 Conflict patlatıyoruz!
-                masked_tc = cls.mask_identifier(existing_guest.tc_no or existing_guest.passport_no)
-                raise GuestIdentityConflict(
-                    detail="Bu kimlik numarası başka bir misafire ait.",
-                    existing_guest={
-                        "id": existing_guest.id,
-                        "first_name": existing_guest.first_name,
-                        "last_name": existing_guest.last_name,
-                        "tc_no": masked_tc
-                    }
-                )
-
-            # İsimler aynı -> Mevcut kayda hiçbir alan yazmadan kaydı olduğu gibi döndür!
+            cls._assert_identity_match(existing_guest, guest_data)
             return existing_guest
 
-        # 4. Kayıt bulunamadıysa yeni oluştur (Race condition'a karşı IntegrityError yakalama)
+        # 3. Kayıt yok: yeni oluştur; eşzamanlı insert çakışırsa mevcut kaydı dene
         try:
             with transaction.atomic():
-                clean_data = {
-                    "first_name": incoming_first_name,
-                    "last_name": incoming_last_name,
-                    "tc_no": tc_no,
-                    "passport_no": passport_no,
-                    "birth_date": guest_data.get("birth_date"),
-                    "gender": guest_data.get("gender") or Gender.UNSPECIFIED,
-                    "email": guest_data.get("email"),
-                    "phone": guest_data.get("phone"),
-                }
-
-                return Guest.objects.create(**clean_data)
-
+                return Guest.objects.create(
+                    first_name=guest_data.get("first_name"),
+                    last_name=guest_data.get("last_name"),
+                    tc_no=tc_no,
+                    passport_no=passport_no,
+                    birth_date=guest_data.get("birth_date"),
+                    gender=guest_data.get("gender") or Gender.UNSPECIFIED,
+                    email=guest_data.get("email"),
+                    phone=guest_data.get("phone"),
+                )
         except IntegrityError:
-            # Race condition: Başka bir istek aynı kimlikle
-            # eşzamanlı olarak kayıt oluşturmuş olabilir.
-
-            if tc_no:
-                existing_guest = Guest.objects.filter(tc_no=tc_no).first()
-                if existing_guest:
-                    return existing_guest
-
-            if passport_no:
-                existing_guest = Guest.objects.filter(
-                    passport_no=passport_no
-                ).first()
-                if existing_guest:
-                    return existing_guest
-            # TCKN veya pasaport eşleşmesi yoksa
-            # orijinal IntegrityError hatasını yeniden fırlat
+            # Başka bir istek aynı kimlikle kayıt açmış olabilir; aynı isim kuralı uygulanır.
+            existing_guest = cls._find_by_identity(tc_no, passport_no)
+            if existing_guest:
+                cls._assert_identity_match(existing_guest, guest_data)
+                return existing_guest
             raise
