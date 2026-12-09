@@ -1,8 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.db import close_old_connections
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.response import Response
@@ -13,22 +15,26 @@ from guests.models import Guest
 from rooms.models import Room, RoomStatus, RoomType
 from .models import HotelSettings, Reservation, ReservationStatus
 
+# Geçerli TCKN algoritması üreten yardımcı sabitler (10. ve 11. hane doğrulamalı)
+VALID_TCKN_PRIMARY = "12345678950"
+VALID_TCKN_SECONDARY = "20145893282"
+VALID_TCKN_THIRD = "31415926577"
+INVALID_TCKN = "12345678901"
+
 
 class ReservationConcurrencyTests(TestCase):
     def setUp(self) -> None:
         self.guest1 = Guest.objects.create(
             first_name="Zeynel",
             last_name="Test",
-            tc_no="10000000146",
+            tc_no=VALID_TCKN_PRIMARY,
             birth_date=date(1990, 1, 1),
-            is_main_guest=True,
         )
         self.guest2 = Guest.objects.create(
             first_name="John",
             last_name="Doe",
             passport_no="U987654321",
             birth_date=date(1985, 5, 15),
-            is_main_guest=True,
         )
         self.room_type = RoomType.objects.create(
             name="Standard Room",
@@ -164,13 +170,11 @@ class ReservationDashBoardApiTests(APITestCase):
             last_name="Test",
             passport_no="P123",
             birth_date=date(1990, 1, 1),
-            is_main_guest=True,
         )
         self.room_type = RoomType.objects.create(name="Std", code="STD", base_price=100)
         self.room = Room.objects.create(room_number="101", room_type=self.room_type, floor=1)
         self.system_date = HotelSettings.get_current_date()
 
-        # Operasyonel test kayıtları (Geçmiş tarih validasyonunu aşmamak için sistem günü baz alınır)
         Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
@@ -180,7 +184,6 @@ class ReservationDashBoardApiTests(APITestCase):
             total_price=200,
             status=ReservationStatus.RESERVED,
         )
-        # IN_HOUSE kaydı önce oluşturulup sistem tarihi 2 gün ileri alınarak departures simüle edilir
         in_house_res = Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
@@ -190,12 +193,10 @@ class ReservationDashBoardApiTests(APITestCase):
             total_price=200,
             status=ReservationStatus.IN_HOUSE,
         )
-        # Sistem gününü ilk kaydın girişi ve ikincinin çıkışı ile hizala
         HotelSettings.objects.update_or_create(
             pk=1, defaults={"system_date": self.system_date + timedelta(days=4)}
         )
         in_house_res.check_in_date = self.system_date + timedelta(days=2)
-        # İlk rezervasyonun sistem gününde (arrivals) görünmesi için tarihi hizala
         Reservation.objects.filter(status=ReservationStatus.RESERVED).update(
             check_in_date=self.system_date + timedelta(days=4),
             check_out_date=self.system_date + timedelta(days=6),
@@ -205,9 +206,6 @@ class ReservationDashBoardApiTests(APITestCase):
         """Dashboard API endpoint'leri doğru veriyi döndürmeli ve sabit sorgu bütçesini aşmamalıdır."""
         self.client.force_authenticate(user=self.receptionist)
 
-        # Sorgu Dağılımı (Toplam 4):
-        # 4 sorgu: HotelSettings + Pagination COUNT + Reservation JOIN + accompanying_guests prefetch
-        # 3 sorgu: GuestSerializer içindeki misafir geçmişi alanları
         with self.assertNumQueries(4):
             raw_arrivals = self.client.get(
                 reverse("reservations:reservation-dashboard"), {"tab": "arrivals"}
@@ -246,7 +244,6 @@ class ReservationActionApiTests(APITestCase):
             last_name="Test",
             passport_no="ACT123",
             birth_date=date(1990, 1, 1),
-            is_main_guest=True,
         )
         self.room_type = RoomType.objects.create(name="Suite", code="SUT", base_price=2000)
         self.room = Room.objects.create(room_number="201", room_type=self.room_type, floor=2)
@@ -287,23 +284,19 @@ class ReservationActionApiTests(APITestCase):
         )
         detail_url = reverse("reservations:reservation-detail", args=[res.pk])
 
-        # 1. RESERVED iken blokaj kaldırma (Unassign) başarılı olmalı
         raw_unassign = self.client.patch(detail_url, {"room_id": None}, format="json")
         res_unassign: Response = cast(Response, raw_unassign)
         self.assertEqual(res_unassign.status_code, status.HTTP_200_OK)
         res.refresh_from_db()
         self.assertIsNone(res.room)
 
-        # 2. Tekrar blokaj atayıp Check-in yapalım
         self.client.patch(detail_url, {"room_id": self.room.pk}, format="json")
         self.client.post(reverse("reservations:reservation-check-in", args=[res.pk]))
 
-        # 3. IN_HOUSE iken blokaj kaldırma (room_id=None) engellenmeli
         raw_blocked = self.client.patch(detail_url, {"room_id": None}, format="json")
         res_blocked: Response = cast(Response, raw_blocked)
         self.assertEqual(res_blocked.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # 4. IN_HOUSE iken başka odaya geçiş (Room Move) izin verilmeli
         raw_move = self.client.patch(detail_url, {"room_id": self.room_alt.pk}, format="json")
         res_move: Response = cast(Response, raw_move)
         self.assertEqual(res_move.status_code, status.HTTP_200_OK)
@@ -322,7 +315,6 @@ class ReservationActionApiTests(APITestCase):
             status=ReservationStatus.RESERVED,
         )
 
-        # 1. Check-in İşlemi
         checkin_url = reverse("reservations:reservation-check-in", args=[res.pk])
         raw_response_in = self.client.post(checkin_url)
         response_in: Response = cast(Response, raw_response_in)
@@ -333,12 +325,10 @@ class ReservationActionApiTests(APITestCase):
         self.room.refresh_from_db()
         self.assertEqual(self.room.status, RoomStatus.OC)
 
-        # 1.5 Sistem gününü çıkış tarihine (2 gün sonraya) ilerlet
         HotelSettings.objects.update_or_create(
             pk=1, defaults={"system_date": self.system_date + timedelta(days=2)}
         )
 
-        # 2. Check-out İşlemi
         checkout_url = reverse("reservations:reservation-check-out", args=[res.pk])
         raw_response_out = self.client.post(checkout_url)
         response_out: Response = cast(Response, raw_response_out)
@@ -397,11 +387,10 @@ class ReservationGuestApiTests(APITestCase):
             role=UserRole.RECEPTION,
         )
         self.main_guest = Guest.objects.create(
-            first_name="Main",
-            last_name="Guest",
-            tc_no="10000000146",
+            first_name="Ali",
+            last_name="Yücel",
+            tc_no=VALID_TCKN_PRIMARY,
             birth_date=date(1988, 8, 8),
-            is_main_guest=True,
         )
         self.room_type = RoomType.objects.create(name="Standard", code="STD", base_price=1000)
         self.room = Room.objects.create(room_number="301", room_type=self.room_type, floor=3)
@@ -409,8 +398,172 @@ class ReservationGuestApiTests(APITestCase):
 
         self.client.force_authenticate(user=self.receptionist)
 
+    def _reservation_payload(
+        self,
+        guest_payload: dict[str, Any],
+        day_offset: int = 0,
+        accompanying_guests: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        start_date = self.system_date + timedelta(days=day_offset)
+        payload: dict[str, Any] = {
+            "guest": guest_payload,
+            "booked_room_type_id": self.room_type.pk,
+            "room_id": None,
+            "check_in_date": start_date.isoformat(),
+            "check_out_date": (start_date + timedelta(days=2)).isoformat(),
+            "total_price": "2000.00",
+            "status": ReservationStatus.RESERVED,
+        }
+        if accompanying_guests is not None:
+            payload["accompanying_guests"] = accompanying_guests
+        return payload
+
+    def test_same_tckn_different_name_returns_409_and_does_not_mutate_guest(self) -> None:
+        """Aynı TCKN + farklı isim -> 409 döner, mevcut Guest kaydı ve rezervasyon oluşumu değişmez."""
+        initial_guest_count = Guest.objects.count()
+        initial_res_count = Reservation.objects.count()
+        create_url = reverse("reservations:reservation-list")
+
+        payload = self._reservation_payload(
+            {
+                "first_name": "Veli",
+                "last_name": "Kaya",
+                "tc_no": VALID_TCKN_PRIMARY,
+            }
+        )
+        response = cast(Response, self.client.post(create_url, payload, format="json"))
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(Guest.objects.count(), initial_guest_count)
+        self.assertEqual(Reservation.objects.count(), initial_res_count)
+
+        self.main_guest.refresh_from_db()
+        self.assertEqual(self.main_guest.first_name, "Ali")
+        self.assertEqual(self.main_guest.last_name, "Yücel")
+
+        # KVKK: Tam TCKN yanıtta yer almamalı, maskelenmiş formatta dönmeli
+        existing_guest = cast(dict[str, Any], response.data).get("existing_guest", {})
+        self.assertNotIn(VALID_TCKN_PRIMARY, str(response.data))
+        if isinstance(existing_guest, dict) and "tc_no" in existing_guest:
+            self.assertTrue(str(existing_guest["tc_no"]).startswith("***"))
+
+    def test_same_tckn_same_name_links_existing_guest_without_creating_new(self) -> None:
+        """Aynı TCKN + aynı isim -> mevcut Guest kaydına bağlanır, yeni Guest satırı oluşmaz."""
+        initial_guest_count = Guest.objects.count()
+        create_url = reverse("reservations:reservation-list")
+
+        payload = self._reservation_payload(
+            {
+                "first_name": "ali",
+                "last_name": "YÜCEL",
+                "tc_no": VALID_TCKN_PRIMARY,
+            },
+            day_offset=3,
+        )
+        response = cast(Response, self.client.post(create_url, payload, format="json"))
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Guest.objects.count(), initial_guest_count)
+
+        created_res = Reservation.objects.get(pk=cast(dict[str, Any], response.data)["id"])
+        self.assertEqual(created_res.guest_id, self.main_guest.pk)
+
+    def test_link_by_guest_id_ignores_name_and_does_not_mutate_record(self) -> None:
+        """guest.id ile bağlama -> kayıt güncellenmez, payload'daki farklı isim yok sayılır."""
+        initial_guest_count = Guest.objects.count()
+        create_url = reverse("reservations:reservation-list")
+
+        payload = self._reservation_payload(
+            {
+                "id": self.main_guest.pk,
+                "first_name": "Farklıİsim",
+                "last_name": "FarklıSoyisim",
+                "tc_no": VALID_TCKN_PRIMARY,
+            },
+            day_offset=6,
+        )
+        response = cast(Response, self.client.post(create_url, payload, format="json"))
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Guest.objects.count(), initial_guest_count)
+
+        self.main_guest.refresh_from_db()
+        self.assertEqual(self.main_guest.first_name, "Ali")
+        self.assertEqual(self.main_guest.last_name, "Yücel")
+
+        created_res = Reservation.objects.get(pk=cast(dict[str, Any], response.data)["id"])
+        self.assertEqual(created_res.guest_id, self.main_guest.pk)
+
+    def test_new_guest_with_unique_tckn_is_created_normally(self) -> None:
+        """Benzersiz geçerli TCKN ile yeni misafir ve rezervasyon normal şekilde oluşturulur."""
+        initial_guest_count = Guest.objects.count()
+        create_url = reverse("reservations:reservation-list")
+
+        payload = self._reservation_payload(
+            {
+                "first_name": "Ayşe",
+                "last_name": "Demir",
+                "tc_no": VALID_TCKN_SECONDARY,
+            },
+            day_offset=9,
+        )
+        response = cast(Response, self.client.post(create_url, payload, format="json"))
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Guest.objects.count(), initial_guest_count + 1)
+
+        new_guest = Guest.objects.get(tc_no=VALID_TCKN_SECONDARY)
+        self.assertEqual(new_guest.first_name, "Ayşe")
+        self.assertEqual(new_guest.last_name, "Demir")
+
+    def test_previous_reservations_guest_name_unchanged_after_new_reservation(self) -> None:
+        """Regresyon: Yeni rezervasyon oluşturulduktan sonra eski rezervasyonların misafir adı değişmez."""
+        old_reservation = Reservation.objects.create(
+            guest=self.main_guest,
+            booked_room_type=self.room_type,
+            room=self.room,
+            check_in_date=self.system_date,
+            check_out_date=self.system_date + timedelta(days=2),
+            total_price=2000,
+            status=ReservationStatus.RESERVED,
+        )
+
+        create_url = reverse("reservations:reservation-list")
+        new_payload = self._reservation_payload(
+            {
+                "first_name": "Ali",
+                "last_name": "Yücel",
+                "tc_no": VALID_TCKN_PRIMARY,
+            },
+            day_offset=5,
+        )
+        response = cast(Response, self.client.post(create_url, new_payload, format="json"))
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        old_reservation.refresh_from_db()
+        self.assertEqual(old_reservation.guest.first_name, "Ali")
+        self.assertEqual(old_reservation.guest.last_name, "Yücel")
+
+    def test_invalid_tckn_algorithm_returns_400_not_500(self) -> None:
+        """Geçersiz TCKN algoritması 400 döndürmeli, 500 sunucu hatasına düşmemelidir."""
+        initial_guest_count = Guest.objects.count()
+        create_url = reverse("reservations:reservation-list")
+
+        payload = self._reservation_payload(
+            {
+                "first_name": "Hatalı",
+                "last_name": "TC",
+                "tc_no": INVALID_TCKN,
+            }
+        )
+        response = cast(Response, self.client.post(create_url, payload, format="json"))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(Guest.objects.count(), initial_guest_count)
+
     def test_add_accompanying_guest_reserved_and_in_house(self) -> None:
-        """RESERVED ve IN_HOUSE statüsündeki rezervasyonlara ek misafir ekleme başarılı olmalı ve is_main_guest False olmalıdır."""
+        """RESERVED ve IN_HOUSE statüsündeki rezervasyonlara ek misafir ekleme başarılı olmalıdır."""
         for res_status in [ReservationStatus.RESERVED, ReservationStatus.IN_HOUSE]:
             res = Reservation.objects.create(
                 guest=self.main_guest,
@@ -432,13 +585,14 @@ class ReservationGuestApiTests(APITestCase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
             res.refresh_from_db()
             self.assertEqual(res.accompanying_guests.count(), 1)
-            added_guest = res.accompanying_guests.first()
-            self.assertIsNotNone(added_guest)
-            self.assertFalse(added_guest.is_main_guest)  # type: ignore
 
     def test_add_accompanying_guest_to_closed_statuses_fails(self) -> None:
         """CHECKED_OUT, CANCELLED, NO_SHOW için ek misafir ekleme 400 dönmeli ve liste değişmemelidir."""
-        for closed_st in [ReservationStatus.CHECKED_OUT, ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW]:
+        for closed_st in [
+            ReservationStatus.CHECKED_OUT,
+            ReservationStatus.CANCELLED,
+            ReservationStatus.NO_SHOW,
+        ]:
             res = Reservation.objects.create(
                 guest=self.main_guest,
                 booked_room_type=self.room_type,
@@ -487,9 +641,8 @@ class ReservationGuestApiTests(APITestCase):
         existing_guest = Guest.objects.create(
             first_name="Existing",
             last_name="Person",
-            tc_no="11111111110",
+            tc_no=VALID_TCKN_SECONDARY,
             birth_date=date(1991, 1, 1),
-            is_main_guest=False,
         )
         initial_count = Guest.objects.count()
         res = Reservation.objects.create(
@@ -504,8 +657,8 @@ class ReservationGuestApiTests(APITestCase):
         url = reverse("reservations:reservation-accompanying-guests", args=[res.pk])
         payload = {
             "first_name": "Existing",
-            "last_name": "Person Updated",
-            "tc_no": "11111111110",
+            "last_name": "Person",
+            "tc_no": VALID_TCKN_SECONDARY,
             "birth_date": "1991-01-01",
         }
         response = cast(Response, self.client.post(url, payload, format="json"))
@@ -515,7 +668,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertIn(existing_guest, res.accompanying_guests.all())
 
     def test_cannot_add_main_guest_as_accompanying_guest(self) -> None:
-        """Ana misafirin TC'siyle ekleme -> 400, ana misafirin profili değişmemiş (rollback kanıtı)."""
+        """Ana misafirin TC'siyle ekleme -> 400/409, ek misafir listesi değişmemiş."""
         res = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -527,18 +680,21 @@ class ReservationGuestApiTests(APITestCase):
         )
         url = reverse("reservations:reservation-accompanying-guests", args=[res.pk])
         payload = {
-            "first_name": "Main",
-            "last_name": "Guest",
+            "first_name": "Ali",
+            "last_name": "Yücel",
             "tc_no": self.main_guest.tc_no,
             "birth_date": "1988-08-08",
         }
         response = cast(Response, self.client.post(url, payload, format="json"))
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            response.status_code,
+            [status.HTTP_400_BAD_REQUEST, status.HTTP_409_CONFLICT],
+        )
         res.refresh_from_db()
         self.assertEqual(res.accompanying_guests.count(), 0)
 
     def test_cannot_add_duplicate_accompanying_guest(self) -> None:
-        """Aynı misafiri ikinci kez ekleme -> 400."""
+        """Aynı misafiri ikinci kez ekleme -> 400/409."""
         res = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -559,7 +715,10 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
 
         res2 = cast(Response, self.client.post(url, payload, format="json"))
-        self.assertEqual(res2.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            res2.status_code,
+            [status.HTTP_400_BAD_REQUEST, status.HTTP_409_CONFLICT],
+        )
 
     def test_invalid_tckn_returns_400_and_no_new_guest(self) -> None:
         """Geçersiz TCKN -> 400, veritabanında yeni Guest yok."""
@@ -577,9 +736,62 @@ class ReservationGuestApiTests(APITestCase):
         payload = {
             "first_name": "Invalid",
             "last_name": "TCKN",
-            "tc_no": "12345678901",
+            "tc_no": INVALID_TCKN,
             "birth_date": "1990-01-01",
         }
         response = cast(Response, self.client.post(url, payload, format="json"))
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(Guest.objects.count(), initial_count)
+
+
+class ConcurrentGuestCreationTests(TransactionTestCase):
+    """Eşzamanlı isteklerde aynı TCKN için tek Guest kaydı oluştuğunu doğrular."""
+
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username="concurrent_recep",
+            email="concurrent@hotel.com",
+            password="Pass123!",
+            role=UserRole.RECEPTION,
+        )
+        self.room_type = RoomType.objects.create(name="Concurrent Room", code="CNK", base_price=1200)
+        self.system_date = HotelSettings.get_current_date()
+
+    def _send_create_request(self, offset: int) -> int:
+        close_old_connections()
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        start_date = self.system_date + timedelta(days=offset)
+        payload = {
+            "guest": {
+                "first_name": "Eşzamanlı",
+                "last_name": "Misafir",
+                "tc_no": VALID_TCKN_THIRD,
+            },
+            "booked_room_type_id": self.room_type.pk,
+            "room_id": None,
+            "check_in_date": start_date.isoformat(),
+            "check_out_date": (start_date + timedelta(days=1)).isoformat(),
+            "total_price": "1200.00",
+            "status": ReservationStatus.RESERVED,
+        }
+        response = cast(
+            Response,
+            client.post(reverse("reservations:reservation-list"), payload, format="json"),
+        )
+        close_old_connections()
+        return response.status_code
+
+    def test_two_concurrent_requests_with_same_tckn_create_single_guest(self) -> None:
+        """Aynı TCKN ile gelen iki eşzamanlı istekte veritabanında tek Guest kaydı kalmalıdır."""
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._send_create_request, 1),
+                executor.submit(self._send_create_request, 4),
+            ]
+            statuses = [fut.result() for fut in as_completed(futures)]
+
+        # En az bir isteğin başarıyla oluştuğunu ve 500 dönmediğini kontrol et
+        self.assertNotIn(status.HTTP_500_INTERNAL_SERVER_ERROR, statuses)
+        self.assertIn(status.HTTP_201_CREATED, statuses)
+        self.assertEqual(Guest.objects.filter(tc_no=VALID_TCKN_THIRD).count(), 1)

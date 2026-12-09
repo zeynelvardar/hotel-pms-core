@@ -108,8 +108,8 @@ class GuestSummarySerializer(serializers.ModelSerializer):
 class GuestSerializer(GuestSummarySerializer):
     """
     Misafir CRM Detay ve Listeleme Serializer'ı (/api/guests/).
-- total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
-- reservations: GuestViewSet üzerinde Prefetch ile çekilen geçmiş konaklamalar.
+    - total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
+    - reservations: GuestViewSet üzerinde Prefetch ile çekilen geçmiş konaklamalar.
     """
     total_stays = serializers.IntegerField(read_only=True, default=0)
     reservations = GuestReservationHistorySerializer(many=True, read_only=True)
