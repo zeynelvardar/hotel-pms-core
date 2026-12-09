@@ -1,18 +1,21 @@
 """
 Rezervasyon modülünün okuma (Dashboard) ve yazma (Create/Update) serializer katmanıdır.
-SoC ve DRY prensipleriyle; 1. misafir, ek misafirler (accompanying_guests),
-acenta (agency), oda blokaj (room) ve oda tipi (booked_room_type) işlemleri atomik olarak yönetilir.
+Misafir çözümleme işi GuestService.resolve_guest'e devredilir; bu katman yalnızca
+rezervasyon alanlarını ve ek misafir listesinin tekilleştirilmesini yönetir.
 """
 
-from typing import Optional
-from rest_framework import serializers
+from typing import Any, Optional
+
 from django.db import transaction
-from .models import Reservation, ReservationStatus, HotelSettings
-from rooms.models import Room, RoomType, RoomStatus
-from guests.models import Guest, Gender
+from rest_framework import serializers
+
+from core.exceptions import GuestIdentityConflict
+from guests.models import Guest
 from guests.serializers import GuestSummarySerializer
 from guests.services import GuestService
+from rooms.models import Room, RoomStatus, RoomType
 
+from .models import HotelSettings, Reservation, ReservationStatus
 
 
 class DashboardReservationSerializer(serializers.ModelSerializer):
@@ -21,6 +24,7 @@ class DashboardReservationSerializer(serializers.ModelSerializer):
     İlişkili verileri düzleştirerek (flatten) frontend'e hazır hale getirir.
     Floating (Blokajsız) rezervasyonları destekler.
     """
+
     guest = GuestSummarySerializer(read_only=True)
     guest_full_name = serializers.CharField(source="guest.__str__", read_only=True)
     guest_phone = serializers.CharField(source="guest.phone", read_only=True)
@@ -71,18 +75,19 @@ class DashboardReservationSerializer(serializers.ModelSerializer):
 
 class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
     """
-    Yeni rezervasyon oluşturulurken ve güncellenirken kullanılan yazma (write) serializer'ı.
-    Havuzda bekleyen (Floating/Blokajsız) rezervasyonları ve kısmi (PATCH) oda atamalarını destekler.
+    Yeni rezervasyon oluşturma ve güncelleme için yazma (write) serializer'ı.
+    Havuzda bekleyen (Floating/Blokajsız) rezervasyonları ve kısmi (PATCH) güncellemeleri destekler.
     """
+
     guest = GuestSummarySerializer(required=False)
     accompanying_guests = GuestSummarySerializer(many=True, required=False)
 
-    # Satın alınan oda tipi (Yeni kayıtta zorunlu; PATCH ile sadece room_id güncellenirken instance üzerinden korunur)
+    # Satın alınan oda tipi (Yeni kayıtta zorunlu; PATCH'te instance üzerinden korunur)
     booked_room_type_id = serializers.PrimaryKeyRelatedField(
         queryset=RoomType.objects.all(), source="booked_room_type", required=False
     )
 
-    # Fiziksel oda (Opsiyonel: Rezervasyon havuzda bekleyebilir, odaya atanmayabilir)
+    # Fiziksel oda (Opsiyonel: Rezervasyon havuzda bekleyebilir)
     room_id = serializers.PrimaryKeyRelatedField(
         queryset=Room.objects.all(), source="room", required=False, allow_null=True
     )
@@ -107,7 +112,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             "notes",
         ]
 
-    def validate(self, attrs: dict) -> dict:
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         """PMS İş Kuralları (Business Logic) Doğrulamaları"""
         current_date = HotelSettings.get_current_date()
         formatted_sys_date = current_date.strftime("%d.%m.%Y")
@@ -116,7 +121,10 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         # KURAL 0: Yeni rezervasyon sistem tarihinden önceye açılamaz
         if not self.instance and check_in_date and check_in_date < current_date:
             raise serializers.ValidationError({
-                "check_in_date": f"Geçmiş tarihte rezervasyon oluşturulamaz. Giriş tarihi otel sistem gününden ({formatted_sys_date}) önce olamaz."
+                "check_in_date": (
+                    f"Geçmiş tarihte rezervasyon oluşturulamaz. "
+                    f"Giriş tarihi otel sistem gününden ({formatted_sys_date}) önce olamaz."
+                )
             })
 
         booked_room_type = attrs.get("booked_room_type", getattr(self.instance, "booked_room_type", None))
@@ -126,7 +134,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             })
 
         status = attrs.get("status", getattr(self.instance, "status", ReservationStatus.RESERVED))
-        room = attrs.get("room", getattr(self.instance, "room", None))
+        room: Optional[Room] = attrs.get("room", getattr(self.instance, "room", None))
 
         # KURAL 1: İçeride konaklayan (IN_HOUSE) misafir havuzda (blokajsız) bırakılamaz.
         if status == ReservationStatus.IN_HOUSE and not room:
@@ -137,64 +145,85 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         # KURAL 2: Arızalı (OOO) veya pasif bir odaya doğrudan blokaj atılamaz.
         if room and (room.status == RoomStatus.OOO or not room.is_active):
             raise serializers.ValidationError({
-                "room_id": f"Oda {room.room_number} arızalı (OOO) veya kullanım dışı olduğu için blokaj atılamaz."
+                "room_id": (
+                    f"Oda {room.room_number} arızalı (OOO) veya kullanım dışı olduğu için blokaj atılamaz."
+                )
             })
 
         return attrs
 
-    def _get_or_update_guests(self, guest_data: dict, is_main_guest: bool = False):
-        """Geçiş aşaması için GuestService' yönlendiren adaptör method"""
-        return GuestService.get_or_update_guests(guest_data, is_main_guest)
+    # ------------------------------------------------------------------
+    # Misafir çözümleme (create & update ortak kullanım)
+    # ------------------------------------------------------------------
+
+    def _resolve_accompanying_guests(
+        self, accompanying_data: list[dict[str, Any]], main_guest_id: int
+    ) -> list[Guest]:
+        """
+        Ek misafirleri GuestService.resolve_guest ile çözer; ana misafirle aynı kayıtları
+        ve listedeki mükerrerleri eler. Çakışmada indeks bilgisini ekleyip yeniden fırlatır;
+        transaction çağıran @transaction.atomic metotta rollback edilir.
+        """
+        unique_guests: dict[int, Guest] = {}
+
+        for index, acc_data in enumerate(accompanying_data):
+            try:
+                guest = GuestService.resolve_guest(acc_data)
+            except GuestIdentityConflict as exc:
+                raise GuestIdentityConflict(
+                    detail=f"accompanying_guests[{index}]: {exc.detail}",
+                    existing_guest=exc.existing_guest,
+                ) from exc
+
+            # Ana misafirle aynı kayıt ve listedeki mükerrerler sessizce atlanır
+            if guest.id == main_guest_id or guest.id in unique_guests:
+                continue
+            unique_guests[guest.id] = guest
+
+        return list(unique_guests.values())
+
+    # ------------------------------------------------------------------
+    # Yazma işlemleri
+    # ------------------------------------------------------------------
 
     @transaction.atomic
-    def create(self, validated_data: dict) -> Reservation:
+    def create(self, validated_data: dict[str, Any]) -> Reservation:
         guest_data = validated_data.pop("guest", None)
-        accompanying_guests_data = validated_data.pop("accompanying_guests", [])
+        accompanying_data = validated_data.pop("accompanying_guests", None) or []
 
         if not guest_data:
             raise serializers.ValidationError({"guest": "Ana misafir bilgileri eksiksiz girilmelidir."})
 
-        # 1. Ana Misafiri İşle
-        main_guest = GuestService.get_or_update_guests(guest_data, is_main_guest=True)
+        # GuestIdentityConflict yakalanmaz; atomic tüm yazımları geri alır, API 409 döner.
+        main_guest = GuestService.resolve_guest(guest_data)
         validated_data["guest"] = main_guest
 
-        # 2. Rezervasyonu oluştur (Fiziksel room_id null olabilir, sorun yok)
         reservation = super().create(validated_data)
 
-        # 3. Ek Misafirleri İşle
-        if accompanying_guests_data:
-            acc_guests = []
-            for acc_data in accompanying_guests_data:
-                acc_guest = GuestService.get_or_update_guests(acc_data, is_main_guest=False)
-                if acc_guest and acc_guest.id != main_guest.id:
-                    acc_guests.append(acc_guest)
-
-            if acc_guests:
-                reservation.accompanying_guests.set(acc_guests)
+        if accompanying_data:
+            reservation.accompanying_guests.set(
+                self._resolve_accompanying_guests(accompanying_data, main_guest.id)
+            )
 
         return reservation
 
     @transaction.atomic
-    def update(self, instance: Reservation, validated_data: dict) -> Reservation:
+    def update(self, instance: Reservation, validated_data: dict[str, Any]) -> Reservation:
         guest_data = validated_data.pop("guest", None)
-        accompanying_guests_data = validated_data.pop("accompanying_guests", None)
+        # None: alan gönderilmedi (dokunma). []: tüm ek misafirleri temizle.
+        accompanying_data = validated_data.pop("accompanying_guests", None)
 
-        # 1. Ana Misafiri Güncelle (veri geldiyse)
         if guest_data:
-            main_guest = GuestService.get_or_update_guests(guest_data, is_main_guest=True)
+            main_guest = GuestService.resolve_guest(guest_data)
             validated_data["guest"] = main_guest
+        else:
+            main_guest = instance.guest
 
-        # 2. Rezervasyon verilerini güncelle (Oda Blokajı dahil)
         reservation = super().update(instance, validated_data)
 
-        # 3. Ek Misafir Listesini Güncelle
-        if accompanying_guests_data is not None:
-            acc_guests = []
-            for acc_data in accompanying_guests_data:
-                acc_guest = GuestService.get_or_update_guests(acc_data, is_main_guest=False)
-                if acc_guest and acc_guest.id != reservation.guest_id:
-                    acc_guests.append(acc_guest)
-
-            reservation.accompanying_guests.set(acc_guests)
+        if accompanying_data is not None:
+            reservation.accompanying_guests.set(
+                self._resolve_accompanying_guests(accompanying_data, main_guest.id)
+            )
 
         return reservation
