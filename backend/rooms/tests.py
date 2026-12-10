@@ -145,7 +145,6 @@ class RoomsApiTestCase(APITestCase):
             last_name="Tester",
             passport_no="RACK1",
             birth_date=date(1990, 1, 1),
-            is_main_guest=True,
         )
         Reservation.objects.create(
             guest=guest,
