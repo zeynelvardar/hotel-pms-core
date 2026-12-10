@@ -31,6 +31,13 @@ class GuestSummarySerializer(serializers.ModelSerializer):
     hafif misafir profili serializer'ı. Geçmiş konaklama sorgusu tetiklemez.
     """
     gender_display = serializers.CharField(source="get_gender_display", read_only=True)
+    tc_no = serializers.CharField(
+        max_length=11,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        validators=[validate_tckn]
+    )
 
     class Meta:
         model = Guest
@@ -51,7 +58,12 @@ class GuestSummarySerializer(serializers.ModelSerializer):
         # Nested update işlemlerinde DRF'in ID ve default unique validator zorunluluklarını yönetmek için.
         extra_kwargs = {
             "id": {"read_only": False, "required": False},
-            "tc_no": {"required": False, "allow_blank": True, "allow_null": True},
+            "tc_no": {
+                "required": False,
+                "allow_blank": True,
+                "allow_null": True,
+                "validators": [],  
+            },
             "passport_no": {"required": False, "allow_blank": True, "allow_null": True},
             "birth_date": {"required": False, "allow_null": True},
             "gender": {"required": False, "allow_blank": True, "allow_null": True},
@@ -65,34 +77,14 @@ class GuestSummarySerializer(serializers.ModelSerializer):
             return value
         cleaned = value.strip()
         validate_tckn(cleaned)
-
-        # Güncelleme sırasında kaydın kendi mevcut değerini çakışma saymamak için pk hariç tutulur.
-        qs = Guest.objects.filter(tc_no=cleaned)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        existing_guest = qs.first()
-        if existing_guest:
-            raise GuestIdentityConflict(
-                detail="Bu TC Kimlik Numarası başka bir misafir kaydında kullanılıyor.",
-                existing_guest=existing_guest.pk,
-            )
+        
         return cleaned
 
     def validate_passport_no(self, value: str | None) -> str | None:
         if not value:
             return value
-        cleaned = value.strip().upper()
-
-        qs = Guest.objects.filter(passport_no=cleaned)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        existing_guest = qs.first()
-        if existing_guest:
-            raise GuestIdentityConflict(
-                detail="Bu Pasaport Numarası başka bir misafir kaydında kullanılıyor.",
-                existing_guest=existing_guest.pk,
-            )
-        return cleaned
+    
+        return value.strip().upper()
 
     def to_internal_value(self, data):
         if isinstance(data, dict):

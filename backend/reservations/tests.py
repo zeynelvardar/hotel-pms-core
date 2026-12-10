@@ -16,9 +16,9 @@ from rooms.models import Room, RoomStatus, RoomType
 from .models import HotelSettings, Reservation, ReservationStatus
 
 # Geçerli TCKN algoritması üreten yardımcı sabitler (10. ve 11. hane doğrulamalı)
-VALID_TCKN_PRIMARY = "12345678950"
-VALID_TCKN_SECONDARY = "20145893282"
-VALID_TCKN_THIRD = "31415926577"
+VALID_TCKN_PRIMARY = "13579246816"
+VALID_TCKN_SECONDARY = "10000000146"
+VALID_TCKN_THIRD = "24681357994"
 INVALID_TCKN = "12345678901"
 
 
@@ -432,7 +432,6 @@ class ReservationGuestApiTests(APITestCase):
             }
         )
         response = cast(Response, self.client.post(create_url, payload, format="json"))
-
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
         self.assertEqual(Guest.objects.count(), initial_guest_count)
         self.assertEqual(Reservation.objects.count(), initial_res_count)
@@ -585,6 +584,7 @@ class ReservationGuestApiTests(APITestCase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
             res.refresh_from_db()
             self.assertEqual(res.accompanying_guests.count(), 1)
+            
 
     def test_add_accompanying_guest_to_closed_statuses_fails(self) -> None:
         """CHECKED_OUT, CANCELLED, NO_SHOW için ek misafir ekleme 400 dönmeli ve liste değişmemelidir."""

@@ -12,7 +12,6 @@ def check_is_main_guest_before_drop(apps, schema_editor):
         true_count = cursor.fetchone()[0]
         cursor.execute("SELECT COUNT(*) FROM guests_guest")
         total_count = cursor.fetchone()[0]
-    print(f"\n[Migration Check] Toplam Guest: {total_count}, is_main_guest=True: {true_count}")
 
 
 def noop_reverse(apps, schema_editor):

@@ -305,7 +305,7 @@ class ReservationGuestService:
             )
 
         # 4. Misafiri Ortak Upsert Servisi ile İşle (is_main_guest=False)
-        guest = GuestService.get_or_update_guests(guest_data, is_main_guest=False)
+        guest = GuestService.resolve_guest(guest_data)
 
         # 5. İş Kuralı Validasyonları
         # NOT: Aşağıdaki kontrollerden biri hata fırlatırsa @transaction.atomic sayesinde
