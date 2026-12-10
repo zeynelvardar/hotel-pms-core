@@ -30,6 +30,7 @@ from rest_framework.response import Response
 
 from accounts.permissions import IsReceptionOrAdmin
 from core.pagination import StandardResultsSetPagination
+from core.exceptions import GuestIdentityConflict
 
 from .models import HotelSettings, Reservation, ReservationAgency, ReservationStatus
 from .selectors import DashboardCountSelector, ReservationDashboardSelector
@@ -203,6 +204,8 @@ class ReservationViewSet(viewsets.ModelViewSet):
         except ValidationError as exc:
             error_data = exc.message_dict if hasattr(exc, "message_dict") else {"detail": list(exc)}
             return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
+        except GuestIdentityConflict:
+            raise        
         except DRFValidationError:
             raise
         except Exception as exc:
