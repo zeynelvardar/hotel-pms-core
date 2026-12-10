@@ -90,13 +90,14 @@ class GuestService:
 
         # 1. ID ile arama: kimlik de uyuşuyorsa doğrudan döndür
         if guest_id:
-            by_id = Guest.objects.filter(id=guest_id).first()
-            if by_id and (
-                (tc_no and by_id.tc_no == tc_no)
-                or (passport_no and by_id.passport_no == passport_no)
-            ):
-                return by_id
-            # Kimlik uyuşmuyorsa ID geçersiz sayılır; kimlik üzerinden aramaya devam edilir.
+            by_id = Guest.objects.select_for_update().filter(id=guest_id).first()
+            if by_id:
+                conflicting_tc = tc_no and by_id.tc_no and by_id.tc_no != tc_no
+                conflicting_passport = (
+                    passport_no and by_id.passport_no and by_id.passport_no != passport_no
+                )
+                if not conflicting_tc and not conflicting_passport:
+                    return by_id
 
         # 2. Kimlik ile arama (satır kilidi ile race condition koruması)
         existing_guest = cls._find_by_identity(tc_no, passport_no, lock=True)
