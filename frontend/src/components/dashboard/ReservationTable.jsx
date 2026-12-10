@@ -22,13 +22,30 @@ import { useReservationAction, useSystemDate } from '../../hooks/useHotelData';
 // 2. SABİTLER
 // ==========================================
 
-// Housekeeping statü rozet stilleri
+// Housekeeping statü rozet stilleri (ok / warn / bad / quiet ailesi; nokta + metin ile birlikte kullanılır)
 const ROOM_STATUS_BADGE = {
-  VC: 'bg-emerald-50 text-emerald-600 border-emerald-200',
-  VD: 'bg-rose-50 text-rose-600 border-rose-200',
-  OC: 'bg-blue-50 text-blue-600 border-blue-200',
-  OD: 'bg-amber-50 text-amber-600 border-amber-200',
-  OOO: 'bg-slate-200 text-slate-700 border-slate-300',
+    VC: 'bg-ok-bg text-ok-fg border-ok-line',
+    VD: 'bg-warn-bg text-warn-fg border-warn-line',
+    OC: 'bg-ok-bg text-ok-fg border-ok-line',
+    OD: 'bg-warn-bg text-warn-fg border-warn-line',
+    OOO: 'bg-bad-bg text-bad-fg border-bad-line',
+};
+
+const ROOM_STATUS_DOT = {
+    VC: 'bg-ok-dot',
+    VD: 'bg-warn-dot',
+    OC: 'bg-ok-dot',
+    OD: 'bg-warn-dot',
+    OOO: 'bg-bad-dot',
+};
+
+// Rezervasyon statü rozetleri (tam sınıf adları Tailwind tarafından derlenebilsin diye açık yazıldı)
+const RES_STATUS_BADGE = {
+    RESERVED: { label: 'Rezerve', cls: 'bg-info-bg text-info-fg border-info-line', dot: 'bg-info-dot' },
+    IN_HOUSE: { label: 'Konaklayan', cls: 'bg-ink text-paper-50 border-ink', dot: 'bg-paper-50' },
+    CHECKED_OUT: { label: 'Ayrıldı', cls: 'bg-quiet-bg text-quiet-fg border-quiet-line', dot: 'bg-quiet-dot' },
+    CANCELLED: { label: 'İptal', cls: 'bg-bad-bg text-bad-fg border-bad-line', dot: 'bg-bad-dot' },
+    NO_SHOW: { label: 'No-Show', cls: 'bg-bad-bg text-bad-fg border-bad-line', dot: 'bg-bad-dot' },
 };
 
 // Aktif oda blokajı yapılabilen rezervasyon statüleri
@@ -47,7 +64,7 @@ const COLUMNS = [
   { sortKey: 'roomStatus', label: 'Oda Durumu', filterKey: 'roomStatus', placeholder: 'VC / VD...', align: 'center' },
   { sortKey: 'checkIn', label: 'Check-in', filterKey: 'checkIn', isDate: true },
   { sortKey: 'checkOut', label: 'Check-out', filterKey: 'checkOut', isDate: true },
-  { sortKey: 'price', label: 'Bakiye', filterKey: 'price' },
+  { sortKey: 'price', label: 'Bakiye', filterKey: 'price', align: 'right' },
   { sortKey: 'status', label: 'Statü', filterKey: 'status' },
   { sortKey: 'agency', label: 'Acenta', filterKey: 'agency' },
 ];
@@ -232,17 +249,18 @@ const FilterField = ({
         ? (hasCalendar ? 'pr-10' : 'pr-6')
         : (hasCalendar ? 'pr-6' : 'pr-2');
 
-    let stateClass = 'border-slate-300 text-slate-700 hover:border-slate-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20';
+    // Nötr varsayılan; değer girildiğinde mürekkep kenarlık, hata durumunda bad ailesi
+    let stateClass = 'border-control text-ink hover:border-ink-soft focus:border-ink focus:ring-1 focus:ring-ink';
     if (isInvalid) {
-        stateClass = 'border-rose-500 ring-1 ring-rose-500/20 text-rose-700 bg-rose-50/20';
+        stateClass = 'border-bad-dot text-bad-fg bg-bad-bg/40 ring-1 ring-bad-dot/30';
     } else if (hasValue) {
-        stateClass = 'border-blue-500 ring-1 ring-blue-500/20 text-blue-900 bg-blue-50/20';
+        stateClass = 'border-ink text-ink bg-surface ring-1 ring-ink';
     }
 
     return (
         <div className="relative flex items-center">
-            <span className="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400">
-                <Search size={11} />
+            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2 text-ink-faint">
+                <Search size={11} strokeWidth={1.75} />
             </span>
 
             <input
@@ -255,7 +273,7 @@ const FilterField = ({
               maxLength={maxLength}
               inputMode={inputMode}
               aria-invalid={isInvalid || undefined}
-              className={`w-full bg-white border rounded px-2 pl-6 py-1 text-[11px] font-medium outline-none transition-all shadow-2xs
+              className={`w-full h-7 rounded-md border bg-surface pl-6 py-1 text-xs font-medium text-ink tabular-nums placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none
                 ${isCentered ? 'text-center' : 'text-left'}
                 ${paddingRight}
                 ${stateClass}`}
@@ -273,10 +291,10 @@ const FilterField = ({
                 <button
                   type="button"
                   onClick={onClear}
-                  className="absolute inset-y-0 right-0 pr-1.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute inset-y-0 right-0 flex items-center pr-1.5 text-ink-faint hover:text-ink cursor-pointer"
                   title="Temizle"
                 >
-                    <X size={12} />
+                    <X size={12} strokeWidth={1.75} />
                 </button>
             )}
         </div>
@@ -392,7 +410,7 @@ const DateFilterInput = ({ filterKey, value, placeholder, isCentered, defaultYea
               onChange={handlePickerChange}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
-            <Calendar size={12} className="text-slate-400 hover:text-blue-600 pointer-events-none" />
+            <Calendar size={12} strokeWidth={1.75} className="pointer-events-none text-ink-faint hover:text-ink" />
         </FilterField>
     );
 };
@@ -406,6 +424,7 @@ const SortableHeaderWithFilter = ({
 }) => {
     const isActive = sortConfig.key === sortKey;
     const isCentered = align === 'center';
+    const isRight = align === 'right';
 
     const SortIcon = !isActive
         ? ArrowUpDown
@@ -413,21 +432,22 @@ const SortableHeaderWithFilter = ({
             ? ArrowUp
             : ArrowDown;
 
+    const alignClass = isCentered ? 'text-center' : isRight ? 'text-right' : 'text-left';
+    const justifyClass = isCentered ? 'justify-center' : isRight ? 'justify-end' : 'justify-between';
+
     return (
-        <th className={`py-3 px-3 align-top select-none bg-slate-50 border-b border-slate-200 ${isCentered ? 'text-center' : 'text-left'}`}>
+        <th className={`align-top select-none border-b border-line bg-sunken px-3 py-3 ${alignClass}`}>
             {/* Üst kısım: sıralama başlığı */}
             <button
                 type="button"
                 onClick={() => onSort(sortKey)}
-                className={`flex items-center gap-1 w-full cursor-pointer hover:text-blue-600 transition-colors group mb-1.5 ${
-                    isCentered ? 'justify-center' : 'justify-between'
-                }`}
+                className={`group mb-1.5 flex w-full items-center gap-1 transition duration-150 motion-reduce:transition-none cursor-pointer hover:text-ink ${justifyClass}`}
             >
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted group-hover:text-ink">
                     {label}
                 </span>
-                <span className="text-slate-400 group-hover:text-blue-600 transition-colors">
-                    <SortIcon size={11} className={isActive ? 'text-blue-600' : undefined} />
+                <span className={`transition duration-150 ${isActive ? 'text-ink' : 'text-ink-faint group-hover:text-ink'}`}>
+                    <SortIcon size={11} strokeWidth={1.75} />
                 </span>
             </button>
 
@@ -507,7 +527,7 @@ const ReservationTable = ({
     // ==========================================
     // 5.1 YARDIMCI RENDER FONKSİYONLARI
     // ==========================================
-    
+
     // Oda No hücresi: atanmış oda (Room Move), blokaj atama ikonu veya boş
     const renderRoomCell = (item) => {
         const isAssignable = ASSIGNABLE_STATUSES.includes(item.status);
@@ -521,9 +541,9 @@ const ReservationTable = ({
                     onOpenRoomAssign(item);
                   }}
                   title="Odayı Değiştir (Room Move)"
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 border border-transparent hover:border-blue-200 transition-all cursor-pointer"
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2.5 font-medium tabular-nums text-ink transition duration-150 motion-reduce:transition-none hover:border-line-strong hover:bg-sunken cursor-pointer"
                 >
-                    <BedDouble size={16} className="text-blue-500" />
+                    <BedDouble size={15} strokeWidth={1.75} className="text-ink-muted" />
                     <span>{item.room_number}</span>
                 </button>
             );
@@ -538,17 +558,17 @@ const ReservationTable = ({
                     onOpenRoomAssign(item);
                   }}
                   title="Oda Blokajı Ata"
-                  className="inline-flex items-center justify-center p-1.5 rounded-lg bg-amber-50 hover:bg-blue-50 text-amber-600 hover:text-blue-600 border border-amber-200 hover:border-blue-300 shadow-2xs transition-all cursor-pointer hover:scale-105 active:scale-95"
+                  className="inline-flex size-8 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-soft transition duration-150 motion-reduce:transition-none hover:bg-sunken hover:text-ink cursor-pointer"
                 >
-                    <KeyRound size={16} />
+                    <KeyRound size={15} strokeWidth={1.75} />
                 </button>
             );
         }
 
-        return <span className="text-xs font-semibold text-slate-300">-</span>;
+        return <span className="text-xs text-ink-faint">—</span>;
     };
 
-    // Check-in / Check-Out aksiyon butonu
+    // Check-in / Check-Out aksiyon butonu (ikincil ikon butonları; satır eylemleri birincil değildir)
     const renderActionButtons = (item) => {
         const isFutureArrival = item.check_in_date > systemDate;
         const isFutureDeparture = item.check_out_date > systemDate;
@@ -571,13 +591,16 @@ const ReservationTable = ({
 
             return (
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); checkIn(item.id); }}
                   disabled={isDisabled}
                   title={tooltipText}
-                  className={`p-2 rounded-lg text-white transition-all shadow-sm cursor-pointer hover:scale-105 active:scale-95
-                    ${isDisabled ? 'bg-slate-300 text-slate-100 cursor-not-allowed shadow-none' : 'bg-emerald-500 hover:bg-emerald-600'}`}
+                  className={`inline-flex size-8 items-center justify-center rounded-lg border transition duration-150 motion-reduce:transition-none
+                    ${isDisabled
+                      ? 'cursor-not-allowed border-transparent bg-paper-200 text-paper-500'
+                      : 'cursor-pointer border-line-strong bg-surface text-ink hover:bg-sunken'}`}
                 >
-                    {isCheckingIn ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />} 
+                    {isCheckingIn ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin" /> : <LogIn size={15} strokeWidth={1.75} />}
                 </button>
             );
         }
@@ -585,111 +608,113 @@ const ReservationTable = ({
         if (item.status === 'IN_HOUSE') {
             return (
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); checkOut(item.id); }}
                   disabled={isCheckingOut || isFutureDeparture}
                   title={isFutureDeparture ? `Çıkış tarihi (${formatDate(item.check_out_date)}) henüz gelmedi!` : `Odayı Kapat (Check-out)`}
-                  className={`p-2 rounded-lg text-white transition-all shadow-sm cursor-pointer hover:scale-105 active:scale-95
-                    ${isFutureDeparture ? 'bg-slate-300 text-slate-100 cursor-not-allowed shadow-none' : 'bg-rose-500 hover:bg-rose-600'}`}
+                  className={`inline-flex size-8 items-center justify-center rounded-lg border transition duration-150 motion-reduce:transition-none
+                    ${isFutureDeparture
+                      ? 'cursor-not-allowed border-transparent bg-paper-200 text-paper-500'
+                      : 'cursor-pointer border-line-strong bg-surface text-ink hover:bg-sunken'}`}
                 >
-                    {isCheckingOut ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
+                    {isCheckingOut ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin" /> : <LogOut size={15} strokeWidth={1.75} />}
                 </button>
             );
         }
 
         return (
             <div className="flex justify-end pr-2" title="İşlem Tamamlandı">
-                <CheckCircle2 size={20} className="text-slate-300" />
+                <CheckCircle2 size={16} strokeWidth={1.75} className="text-ink-faint" />
             </div>
         );
     };
 
     const renderRow = (item) => {
         const guestName = item.guest_full_name || item.guest_name || 'İsimsiz Misafir';
-        const price = Number(item.total_price || 0).toLocaleString('tr-TR', {style: 'currency', currency: 'TRY' });
-        const extraGuestCount = (item.total_guest_count || 1) -1;
-        const roomStatusClass = ROOM_STATUS_BADGE[item.room_status] || 'bg-slate-100 text-slate-600 border-slate-200';
+        const price = Number(item.total_price || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
+        const extraGuestCount = (item.total_guest_count || 1) - 1;
+        const roomStatusClass = ROOM_STATUS_BADGE[item.room_status] || 'bg-quiet-bg text-quiet-fg border-quiet-line';
+        const roomStatusDot = ROOM_STATUS_DOT[item.room_status] || 'bg-quiet-dot';
+        const resStatus = RES_STATUS_BADGE[item.status] || { label: item.status?.replace('_', ' '), cls: 'bg-quiet-bg text-quiet-fg border-quiet-line', dot: 'bg-quiet-dot' };
 
         return (
             <tr
               key={item.id}
               onDoubleClick={() => onRowDoubleClick && onRowDoubleClick(item)}
-              className="hover:bg-slate-50/70 transition-colors"
+              className="transition duration-150 motion-reduce:transition-none hover:bg-canvas"
             >
                 {/* MİSAFİR */}
-                <td className="py-3.5 px-4">
+                <td className="h-14 px-4 text-left">
                     <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-800">{guestName}</span>
+                        <span className="font-medium text-ink">{guestName}</span>
                         {extraGuestCount > 0 && (
-                            <span className="flex items-center gap-1 bg-slate-100 text-slate-500 text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                <Users size={10} /> +{extraGuestCount}
+                            <span className="inline-flex items-center gap-1 rounded-md border border-line bg-sunken px-1.5 py-0.5 text-xs font-medium tabular-nums text-ink-muted">
+                                <Users size={11} strokeWidth={1.75} /> +{extraGuestCount}
                             </span>
                         )}
                     </div>
                 </td>
 
                 {/* ODA NO */}
-                <td className="py-3.5 px-4 text-xs font-medium text-center">
+                <td className="h-14 px-4 text-center">
                     <div className="flex items-center justify-center">
                         {renderRoomCell(item)}
                     </div>
                 </td>
 
                 {/* ODA DURUMU */}
-                <td className="py-3.5 px-4 text-center">
+                <td className="h-14 px-4 text-center">
                     <div className="flex items-center justify-center">
                         {item.room_status ? (
-                            <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${roomStatusClass}`}>
+                            <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${roomStatusClass}`}>
+                                <span className={`size-1.5 rounded-full ${roomStatusDot}`} aria-hidden="true" />
                                 {item.room_status}
                             </span>
                         ) : (
-                            <span className="text-xs font-semibold text-slate-300">-</span>
+                            <span className="text-xs text-ink-faint">—</span>
                         )}
                     </div>
                 </td>
 
                 {/* CHECK-IN */}
-                <td className="py-3.5 px-4 text-slate-600 font-medium">
-                    <div className="flex items-center gap-1.5">
-                        <Calendar size={14} className="text-emerald-500" />
+                <td className="h-14 px-4 text-left">
+                    <div className="flex items-center gap-1.5 tabular-nums text-ink-soft">
+                        <Calendar size={14} strokeWidth={1.75} className="text-ink-muted" />
                         {formatDate(item.check_in_date)}
                     </div>
                 </td>
 
                 {/* CHECK-OUT */}
-                <td className="py-3.5 px-4 text-slate-600 font-medium">
-                    <div className="flex items-center gap-1.5">
-                        <Calendar size={14} className="text-rose-400" />
+                <td className="h-14 px-4 text-left">
+                    <div className="flex items-center gap-1.5 tabular-nums text-ink-soft">
+                        <Calendar size={14} strokeWidth={1.75} className="text-ink-muted" />
                         {formatDate(item.check_out_date)}
                     </div>
                 </td>
 
                 {/* BAKİYE */}
-                <td className="py-3.5 px-4 font-black text-slate-700">{price}</td>
+                <td className="h-14 px-4 text-right font-medium tabular-nums text-ink">{price}</td>
 
                 {/* STATÜ */}
-                <td className="py-3.5 px-4">
-                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border
-                        ${item.status === 'RESERVED' ? 'bg-indigo-50 border-indigo-100 text-indigo-600' : ''}
-                        ${item.status === 'IN_HOUSE' ? 'bg-blue-50 border-blue-100 text-blue-600' : ''}
-                        ${item.status === 'CHECKED_OUT' ? 'bg-slate-100 border-slate-200 text-slate-600' : ''}
-                        ${['CANCELLED', 'NO_SHOW'].includes(item.status) ? 'bg-rose-50 border-rose-100 text-rose-600' : ''}
-                        `}>
-                            {item.status?.replace('_', ' ')}
+                <td className="h-14 px-4 text-left">
+                    <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${resStatus.cls}`}>
+                        <span className={`size-1.5 rounded-full ${resStatus.dot}`} aria-hidden="true" />
+                        {resStatus.label}
                     </span>
                 </td>
 
                 {/* ACENTA */}
-                <td className="py-3.5 px-4">
-                    <div className="flex items-center gap-1.5 text-slate-600">
-                        <Building size={14} className="text-slate-400" />
-                        <span className="text-xs font-semibold uppercase tracking-wider">
+                <td className="h-14 px-4 text-left">
+                    <div className="flex items-center gap-1.5 text-ink-soft">
+                        <Building size={14} strokeWidth={1.75} className="text-ink-muted" />
+                        <span className="text-sm">
                             {item.agency_display || item.agency}
                         </span>
                     </div>
                 </td>
 
                 {/* AKSİYON */}
-                <td className="py-3.5 px-4 text-right">
+                <td className="h-14 px-4 text-right">
                     <div className="flex justify-end">
                         {renderActionButtons(item)}
                     </div>
@@ -703,9 +728,9 @@ const ReservationTable = ({
             return (
                 <tr>
                     <td colSpan={COLUMN_COUNT} className="py-12">
-                        <div className="flex flex-col items-center justify-center text-slate-500">
-                            <Loader2 size={28} className="animate-spin mb-3 text-slate-400" />
-                            <span className="text-sm font-medium">Kayıtlar Yükleniyor...</span>
+                        <div className="flex flex-col items-center justify-center text-ink-muted">
+                            <Loader2 size={24} strokeWidth={1.75} className="mb-3 animate-spin motion-reduce:animate-none text-ink-faint" />
+                            <span className="text-sm">Kayıtlar Yükleniyor...</span>
                         </div>
                     </td>
                 </tr>
@@ -715,7 +740,7 @@ const ReservationTable = ({
         if (isError) {
             return (
                 <tr>
-                    <td colSpan={COLUMN_COUNT} className="text-center py-12 text-rose-500 text-xs font-semibold">
+                    <td colSpan={COLUMN_COUNT} className="py-12 text-center text-sm text-bad-fg">
                         Kayıtlar yüklenirken bir hata oluştu. Lütfen tekrar deneyin.
                     </td>
                 </tr>
@@ -725,7 +750,7 @@ const ReservationTable = ({
         if (rows.length === 0) {
             return (
                 <tr>
-                    <td colSpan={COLUMN_COUNT} className="text-center py-12 text-slate-400 text-xs font-semibold">
+                    <td colSpan={COLUMN_COUNT} className="py-12 text-center text-sm text-ink-muted">
                         Arama kriterlerine uygun kayıt bulunamadı.
                     </td>
                 </tr>
@@ -739,11 +764,11 @@ const ReservationTable = ({
                 {hasNextPage && (
                     <tr>
                         <td colSpan={COLUMN_COUNT} className="p-0">
-                            <div ref={loadMoreRef} className="flex items-center justify-center py-4 text-slate-400">
+                            <div ref={loadMoreRef} className="flex items-center justify-center py-4 text-ink-muted">
                                 {isFetchingNextPage && (
                                     <>
-                                        <Loader2 size={18} className="animate-spin mr-2" />
-                                        <span className="text-xs font-semibold">Sonraki kayıtlar yükleniyor...</span>
+                                        <Loader2 size={16} strokeWidth={1.75} className="mr-2 animate-spin motion-reduce:animate-none" />
+                                        <span className="text-xs">Sonraki kayıtlar yükleniyor...</span>
                                     </>
                                 )}
                             </div>
@@ -753,7 +778,7 @@ const ReservationTable = ({
 
                 {!hasNextPage && (
                     <tr>
-                        <td colSpan={COLUMN_COUNT} className="text-center py-4 text-slate-400 text-xs font-semibold">
+                        <td colSpan={COLUMN_COUNT} className="py-4 text-center text-xs text-ink-faint">
                             Tüm kayıtlar listelendi.
                         </td>
                     </tr>
@@ -766,9 +791,9 @@ const ReservationTable = ({
     // 6. EKRAN ÇİZİMİ (RENDER)
     // ==========================================
     return (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-            <div className="overflow-x-auto custom-scrollbar">
-                <table className="w-full text-left border-collapse text-sm whitespace-nowrap">
+        <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+            <div className="custom-scrollbar overflow-x-auto">
+                <table className="w-full border-collapse whitespace-nowrap text-left text-sm text-ink">
                     <thead>
                         <tr>
                             {COLUMNS.map((column) => (
@@ -787,14 +812,14 @@ const ReservationTable = ({
                                     onFilterChange={onFilterChange}
                                 />
                             ))}
-                            <th className="py-3 px-4 text-right align-middle bg-slate-50 border-b border-slate-200">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Aksiyon</span>
+                            <th className="border-b border-line bg-sunken px-4 py-3 text-right align-middle">
+                                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">Aksiyon</span>
                             </th>
                         </tr>
                     </thead>
 
                     <tbody
-                      className={`divide-y divide-slate-100 text-slate-700 transition-opacity duration-150 ${
+                      className={`divide-y divide-line transition-opacity duration-150 motion-reduce:transition-none ${
                         isPlaceholderData ? 'opacity-60' : 'opacity-100'
                       }`}
                     >

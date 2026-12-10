@@ -53,37 +53,53 @@ const PRESETS = [
   { key: 'next30Days', label: '30 Gün' },
 ];
 
-// PMS Doluluk Eşik Renkleri (Tek Kaynak / Single Source of Truth)
+// Grafik ve tablo renkleri brief token'larından alınır (hex yalnızca Recharts SVG için).
+const CHART = {
+  grid: '#E8E2D5',       // line
+  axis: '#D8D0BF',       // line-strong
+  tick: '#6B6355',       // ink-muted
+  tickStrong: '#4B453B', // ink-soft
+  threshold: '#B9AF9B',  // paper-400 (kesikli eşik)
+  rateLine: '#8A6A3A',   // brass-600 (doluluk % çizgisi)
+  cursor: '#F2EEE5',     // sunken
+};
+
+// PMS Doluluk Eşik Tonları (Tek Kaynak / Single Source of Truth)
+// Yüksek doluluk kırmızı değildir; yalnızca overbooking bad ailesiyle işaretlenir.
 const getOccupancyTheme = (rate) => {
   if (rate > 100) {
     return {
       label: 'Overbooking',
-      barColor: '#be123c', // rose-700
-      badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
-      barBgClass: 'bg-rose-700',
+      barColor: '#6B6355',
+      tone: 'bad',
+      badgeClass: 'bg-bad-bg text-bad-fg border-bad-line',
+      barBgClass: 'bg-bad-dot',
     };
   }
   if (rate >= 80) {
     return {
       label: 'Yüksek',
-      barColor: '#f43f5e', // rose-500
-      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
-      barBgClass: 'bg-rose-500',
+      barColor: '#1C1A17',
+      tone: 'warn',
+      badgeClass: 'bg-warn-bg text-warn-fg border-warn-line',
+      barBgClass: 'bg-ink',
     };
   }
   if (rate >= 50) {
     return {
       label: 'Orta',
-      barColor: '#f59e0b', // amber-500
-      badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-      barBgClass: 'bg-amber-500',
+      barColor: '#6B6355',
+      tone: 'quiet',
+      badgeClass: 'bg-quiet-bg text-quiet-fg border-quiet-line',
+      barBgClass: 'bg-paper-600',
     };
   }
   return {
     label: 'Müsait',
-    barColor: '#10b981', // emerald-500
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    barBgClass: 'bg-emerald-500',
+    barColor: '#B9AF9B',
+    tone: 'ok',
+    badgeClass: 'bg-ok-bg text-ok-fg border-ok-line',
+    barBgClass: 'bg-paper-400',
   };
 };
 
@@ -99,31 +115,31 @@ const ForecastTooltip = ({ active, payload }) => {
   const theme = getOccupancyTheme(day.occupancy_rate);
 
   return (
-    <div className="bg-slate-900/95 text-white p-3.5 rounded-xl shadow-xl border border-slate-700 text-xs min-w-[210px]">
-      <div className="flex items-center justify-between gap-3 pb-2 mb-2 border-b border-slate-700/80">
-        <span className="font-bold text-slate-100">{day.dateInfo.fullFormatted}</span>
+    <div className="min-w-[210px] rounded-xl border border-line-strong bg-surface p-3.5 text-xs shadow-overlay">
+      <div className="mb-2 flex items-center justify-between gap-3 border-b border-line pb-2">
+        <span className="font-semibold text-ink">{day.dateInfo.fullFormatted}</span>
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-1.5 tabular-nums">
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Doluluk Oranı</span>
-          <span className="font-black text-sm text-white">%{day.occupancy_rate.toFixed(2)}</span>
+          <span className="text-ink-muted">Doluluk Oranı</span>
+          <span className="font-semibold text-ink">%{day.occupancy_rate.toFixed(2)}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Dolu Oda</span>
-          <span className="font-bold text-blue-300">
+          <span className="text-ink-muted">Dolu Oda</span>
+          <span className="font-medium text-ink-soft">
             {day.occupied_rooms} / {day.total_rooms}
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Satılabilir Boş Oda</span>
-          <span className={`font-bold ${available < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+          <span className="text-ink-muted">Satılabilir Boş Oda</span>
+          <span className={`font-medium ${available < 0 ? 'text-bad-fg' : 'text-ink-soft'}`}>
             {available < 0 ? `Overbooking (${Math.abs(available)})` : available}
           </span>
         </div>
-        <div className="pt-1.5 mt-1 border-t border-slate-800 flex items-center justify-between">
-          <span className="text-slate-400">Yoğunluk</span>
-          <span className="font-bold uppercase tracking-wider text-[10px]" style={{ color: theme.barColor }}>
+        <div className="mt-1 flex items-center justify-between border-t border-line pt-1.5">
+          <span className="text-ink-muted">Yoğunluk</span>
+          <span className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-px text-[11px] font-medium ${theme.badgeClass}`}>
             {theme.label}
           </span>
         </div>
@@ -132,19 +148,19 @@ const ForecastTooltip = ({ active, payload }) => {
   );
 };
 
-const KpiCard = ({ title, value, subtext, icon: Icon, accentClass }) => (
-  <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+const KpiCard = ({ title, value, subtext, icon: Icon }) => (
+  <div className="flex items-start justify-between gap-3 rounded-xl border border-line bg-surface p-5 shadow-card">
     <div className="min-w-0">
-      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
+      <p className="truncate text-[11px] font-medium uppercase tracking-wider text-ink-muted">
         {title}
       </p>
-      <p className="text-2xl font-black text-slate-800 mt-1 truncate">{value}</p>
+      <p className="mt-1 truncate text-3xl font-semibold tabular-nums text-ink">{value}</p>
       {subtext && (
-        <p className="text-xs font-medium text-slate-500 mt-1 truncate">{subtext}</p>
+        <p className="mt-1 truncate text-xs text-ink-muted">{subtext}</p>
       )}
     </div>
-    <div className={`p-2.5 rounded-xl shrink-0 ${accentClass}`}>
-      <Icon size={20} strokeWidth={2.2} />
+    <div className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-sunken text-ink-muted">
+      <Icon size={18} strokeWidth={1.75} />
     </div>
   </div>
 );
@@ -283,48 +299,53 @@ const Forecast = () => {
 
   const isInitialLoading = (isSystemDateLoading || isForecastLoading) && enrichedDays.length === 0;
 
+  // Tarih ve oda tipi kontrolleri ortak alan stilini kullanır (brief: h-10, border-control, mürekkep focus)
+  const dateInputClass = `h-10 w-full rounded-lg border bg-surface px-3 text-sm font-medium tabular-nums text-ink outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink ${
+    isDateRangeInvalid ? 'border-bad-dot ring-1 ring-bad-dot/30' : 'border-control'
+  }`;
+
   // ==========================================
   // 5. EKRAN ÇİZİMİ (RENDER)
   // ==========================================
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="mx-auto max-w-7xl space-y-6">
       {/* 5.1 ÜST BAŞLIK VE FİLTRE ÇUBUĞU */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-card">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="text-2xl font-bold tracking-tight text-slate-800">
+              <h2 className="text-2xl font-semibold tracking-tight text-ink">
                 Doluluk Tahmini (Forecast)
               </h2>
               {isForecastFetching && !isInitialLoading && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-600">
-                  <RefreshCw size={12} className="animate-spin" /> Güncelleniyor...
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-info-line bg-info-bg px-2 py-0.5 text-xs font-medium text-info-fg">
+                  <RefreshCw size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> Güncelleniyor...
                 </span>
               )}
             </div>
-            <p className="text-sm text-slate-500 mt-1">
-              Kapsam: <strong className="text-slate-700">{selectedRoomTypeLabel}</strong>
+            <p className="mt-1 text-sm text-ink-muted">
+              Kapsam: <strong className="font-medium text-ink-soft">{selectedRoomTypeLabel}</strong>
               {systemDate && (
-                <span className="ml-2 text-slate-400">
-                  • Sistem Günü: {formatForecastDate(systemDate).tableDate}
+                <span className="ml-2 text-ink-faint">
+                  • Sistem Günü: <span className="tabular-nums">{formatForecastDate(systemDate).tableDate}</span>
                 </span>
               )}
             </p>
           </div>
 
-          {/* Hızlı Tarih Ön Ayarları */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          {/* Hızlı Tarih Ön Ayarları (sunken sarmalayıcı, aktif beyaz yüzey) */}
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sunken p-1">
             {PRESETS.map((preset) => (
               <button
                 key={preset.key}
                 type="button"
                 onClick={() => applyPreset(preset.key)}
                 disabled={!systemDate}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex h-8 items-center rounded-md px-3 text-xs font-medium transition duration-150 motion-reduce:transition-none cursor-pointer disabled:cursor-not-allowed disabled:text-paper-500 ${
                   activePreset === preset.key
-                    ? 'bg-white text-blue-600 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-surface text-ink shadow-card'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 {preset.label}
@@ -334,25 +355,21 @@ const Forecast = () => {
         </div>
 
         {/* Detaylı Filtreler: Başlangıç, Bitiş ve Oda Tipi */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-slate-100 items-end">
+        <div className="grid grid-cols-1 items-end gap-3 border-t border-line pt-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            <label className="mb-1.5 block text-xs font-medium text-ink-muted">
               Başlangıç Tarihi
             </label>
             <input
               type="date"
               value={startDate}
               onChange={(e) => handleManualDateChange('start', e.target.value)}
-              className={`w-full bg-slate-50 border rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition focus:bg-white focus:ring-2 ${
-                isDateRangeInvalid
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-200 focus:border-blue-500 focus:ring-blue-100'
-              }`}
+              className={dateInputClass}
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            <label className="mb-1.5 block text-xs font-medium text-ink-muted">
               Bitiş Tarihi
             </label>
             <input
@@ -360,23 +377,19 @@ const Forecast = () => {
               value={endDate}
               min={startDate || undefined}
               onChange={(e) => handleManualDateChange('end', e.target.value)}
-              className={`w-full bg-slate-50 border rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition focus:bg-white focus:ring-2 ${
-                isDateRangeInvalid
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-200 focus:border-blue-500 focus:ring-blue-100'
-              }`}
+              className={dateInputClass}
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center gap-1">
-              <Filter size={11} /> Oda Tipi Filtresi
+            <label className="mb-1.5 flex items-center gap-1 text-xs font-medium text-ink-muted">
+              <Filter size={12} strokeWidth={1.75} /> Oda Tipi Filtresi
             </label>
             <select
               value={selectedRoomTypeId}
               onChange={(e) => setSelectedRoomTypeId(e.target.value)}
               disabled={isRoomTypesLoading}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"
+              className="h-10 w-full rounded-lg border border-control bg-surface px-3 text-sm font-medium text-ink outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500"
             >
               <option value="">Tüm Oda Tipleri (Genel Otel)</option>
               {roomTypes?.map((rt) => (
@@ -391,16 +404,16 @@ const Forecast = () => {
             <button
               type="button"
               onClick={handleResetFilters}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition duration-150 motion-reduce:transition-none hover:bg-sunken cursor-pointer"
             >
-              <RotateCcw size={15} /> Filtreleri Sıfırla
+              <RotateCcw size={15} strokeWidth={1.75} /> Filtreleri Sıfırla
             </button>
           </div>
         </div>
 
         {isDateRangeInvalid && (
-          <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3.5 py-2.5 rounded-lg">
-            <AlertTriangle size={15} className="shrink-0" />
+          <div className="flex items-center gap-2 rounded-lg border border-bad-line bg-bad-bg px-3.5 py-2.5 text-xs font-medium text-bad-fg">
+            <AlertTriangle size={14} strokeWidth={1.75} className="shrink-0" />
             Başlangıç tarihi, bitiş tarihinden büyük olamaz. Lütfen geçerli bir tarih aralığı seçin.
           </div>
         )}
@@ -408,36 +421,34 @@ const Forecast = () => {
 
       {/* 5.2 OVERBOOKING UYARI ŞERİDİ (VARSA) */}
       {summaryStats.overbookingDaysCount > 0 && (
-        <div className="flex items-center gap-3 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-sm font-semibold">
-          <AlertTriangle size={18} className="text-rose-600 shrink-0" />
+        <div className="flex items-center gap-3 rounded-xl border border-bad-line bg-bad-bg px-4 py-3 text-sm text-bad-fg">
+          <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0" />
           <span>
-            Seçili aralıkta <strong>{summaryStats.overbookingDaysCount} gün</strong> için kapasite aşımı (Overbooking) tespit edildi. Lütfen blokaj havuzunu ve oda tipi dağılımını kontrol edin.
+            Seçili aralıkta <strong className="font-semibold">{summaryStats.overbookingDaysCount} gün</strong> için kapasite aşımı (Overbooking) tespit edildi. Lütfen blokaj havuzunu ve oda tipi dağılımını kontrol edin.
           </span>
         </div>
       )}
 
       {/* 5.3 KPI ÖZET KARTLARI */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           title="Ortalama Doluluk"
           value={`%${summaryStats.avgOccupancy.toFixed(1)}`}
           subtext={`${enrichedDays.length} günlük dönem ortalaması`}
           icon={TrendingUp}
-          accentClass="bg-blue-50 text-blue-600"
         />
         <KpiCard
           title="Toplam Kapasite"
           value={`${summaryStats.totalCapacity} Oda`}
           subtext="Aktif fiziksel envanter (OOO dahil)"
           icon={BedDouble}
-          accentClass="bg-slate-100 text-slate-700"
         />
         <KpiCard
           title="En Yoğun Gün (Pik)"
           value={
             summaryStats.peakDay
               ? `%${summaryStats.peakDay.occupancy_rate.toFixed(1)}`
-              : '-'
+              : '—'
           }
           subtext={
             summaryStats.peakDay
@@ -445,7 +456,6 @@ const Forecast = () => {
               : 'Veri yok'
           }
           icon={Flame}
-          accentClass="bg-rose-50 text-rose-600"
         />
         <KpiCard
           title="Toplam Oda / Gece"
@@ -455,75 +465,77 @@ const Forecast = () => {
             summaryStats.totalRoomNightsCapacity - summaryStats.totalRoomNightsSold
           )}`}
           icon={Layers}
-          accentClass="bg-emerald-50 text-emerald-600"
         />
       </div>
 
       {/* 5.4 GRAFİK ALANI (ÇİFT EKSENLİ COMPOSED CHART) */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+      <div className="rounded-xl border border-line bg-surface p-6 shadow-card">
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <BarChart3 size={18} className="text-blue-600" />
+            <h3 className="flex items-center gap-2 text-lg font-semibold text-ink">
+              <BarChart3 size={17} strokeWidth={1.75} className="text-ink-muted" />
               Günlük Doluluk Grafiği
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="mt-0.5 text-xs text-ink-muted">
               Çubuklar satılan oda sayısını (Sol Eksen), koyu çizgi doluluk yüzdesini (Sağ Eksen) gösterir.
             </p>
           </div>
 
-          {/* Renk Eşik Göstergesi (Legend) */}
-          <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600">
+          {/* Eşik göstergesi (renk + metin birlikte) */}
+          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-soft">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> %0–49
+              <span className="size-2.5 rounded-sm bg-paper-400" /> %0–49 Müsait
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" /> %50–79
+              <span className="size-2.5 rounded-sm bg-paper-600" /> %50–79 Orta
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" /> %80–100
+              <span className="size-2.5 rounded-sm bg-ink" /> %80–100 Yüksek
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-4 h-0.5 bg-slate-800" /> Doluluk (%)
+              <span className="size-2.5 rounded-sm bg-bad-dot" /> Overbooking
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-4 bg-brass-600" /> Doluluk (%)
             </span>
           </div>
         </div>
 
         {isInitialLoading ? (
-          <div className="h-[340px] flex flex-col items-center justify-center text-slate-400">
-            <Loader2 size={32} className="animate-spin mb-3 text-blue-500" />
-            <span className="text-sm font-medium">Forecast verileri hesaplanıyor...</span>
+          <div className="flex h-[340px] flex-col items-center justify-center text-ink-muted">
+            <Loader2 size={24} strokeWidth={1.75} className="mb-3 animate-spin motion-reduce:animate-none text-ink-faint" />
+            <span className="text-sm">Forecast verileri hesaplanıyor...</span>
           </div>
         ) : isError ? (
-          <div className="h-[340px] flex flex-col items-center justify-center text-center p-6">
-            <AlertTriangle size={34} className="text-rose-500 mb-2" />
-            <p className="text-sm font-bold text-slate-700">
+          <div className="flex h-[340px] flex-col items-center justify-center p-6 text-center">
+            <AlertTriangle size={28} strokeWidth={1.75} className="mb-2 text-bad-fg" />
+            <p className="text-sm font-medium text-ink">
               Forecast verisi yüklenirken bir hata oluştu.
             </p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="mt-1 text-xs text-ink-muted">
               {error?.response?.data?.detail || 'Sunucu bağlantısını kontrol edip tekrar deneyin.'}
             </p>
             <button
               type="button"
               onClick={() => refetch()}
-              className="mt-4 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg transition cursor-pointer"
+              className="mt-4 inline-flex h-9 items-center justify-center rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 motion-reduce:transition-none hover:bg-paper-800 cursor-pointer"
             >
               Tekrar Dene
             </button>
           </div>
         ) : enrichedDays.length === 0 ? (
-          <div className="h-[340px] flex flex-col items-center justify-center text-slate-400 text-center p-6">
-            <CalendarRange size={36} className="mb-3 opacity-40" />
-            <p className="text-sm font-semibold text-slate-600">
+          <div className="flex h-[340px] flex-col items-center justify-center p-6 text-center text-ink-muted">
+            <CalendarRange size={34} strokeWidth={1.5} className="mb-3 text-ink-faint" />
+            <p className="text-sm font-medium text-ink-soft">
               Gösterilecek oda envanteri bulunamadı.
             </p>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="mt-1 text-xs text-ink-muted">
               Seçili oda tipine ait aktif oda tanımlı olmayabilir.
             </p>
           </div>
         ) : (
           <div
-            className={`h-[360px] w-full transition-opacity duration-200 ${
+            className={`h-[360px] w-full transition-opacity duration-200 motion-reduce:transition-none ${
               isForecastFetching ? 'opacity-60' : 'opacity-100'
             }`}
           >
@@ -532,11 +544,11 @@ const Forecast = () => {
                 data={enrichedDays}
                 margin={{ top: 10, right: 12, left: -12, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART.grid} />
                 <XAxis
                   dataKey="dateInfo.shortAxis"
-                  tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }}
-                  axisLine={{ stroke: '#cbd5e1' }}
+                  tick={{ fontSize: 11, fill: CHART.tick }}
+                  axisLine={{ stroke: CHART.axis }}
                   tickLine={false}
                   minTickGap={14}
                 />
@@ -545,7 +557,7 @@ const Forecast = () => {
                   orientation="left"
                   allowDecimals={false}
                   domain={[0, Math.max(summaryStats.totalCapacity, 1)]}
-                  tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }}
+                  tick={{ fontSize: 11, fill: CHART.tick }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -554,26 +566,25 @@ const Forecast = () => {
                   orientation="right"
                   domain={[0, maxRateDomain]}
                   tickFormatter={(val) => `%${val}`}
-                  tick={{ fontSize: 11, fill: '#475569', fontWeight: 600 }}
+                  tick={{ fontSize: 11, fill: CHART.tickStrong }}
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip content={<ForecastTooltip />} cursor={{ fill: '#f1f5f9' }} />
+                <Tooltip content={<ForecastTooltip />} cursor={{ fill: CHART.cursor }} />
 
-                {/* %80 Yüksek Doluluk Referans Çizgisi */}
+                {/* %80 Yüksek Doluluk Eşik Çizgisi (kesikli, sakin) */}
                 <ReferenceLine
                   yAxisId="rate"
                   y={80}
-                  stroke="#f59e0b"
+                  stroke={CHART.threshold}
                   strokeDasharray="4 4"
-                  strokeOpacity={0.7}
                 />
 
                 <Bar
                   yAxisId="rooms"
                   dataKey="occupied_rooms"
                   name="Dolu Oda"
-                  radius={[6, 6, 0, 0]}
+                  radius={[4, 4, 0, 0]}
                   maxBarSize={34}
                 >
                   {enrichedDays.map((entry) => (
@@ -589,10 +600,10 @@ const Forecast = () => {
                   type="monotone"
                   dataKey="occupancy_rate"
                   name="Doluluk (%)"
-                  stroke="#0f172a"
-                  strokeWidth={2.2}
-                  dot={{ r: 3, fill: '#0f172a', strokeWidth: 0 }}
-                  activeDot={{ r: 5, fill: '#2563eb', stroke: '#ffffff', strokeWidth: 2 }}
+                  stroke={CHART.rateLine}
+                  strokeWidth={2}
+                  dot={{ r: 3, fill: CHART.rateLine, strokeWidth: 0 }}
+                  activeDot={{ r: 5, fill: CHART.rateLine, stroke: '#FFFFFF', strokeWidth: 2 }}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -602,29 +613,29 @@ const Forecast = () => {
 
       {/* 5.5 GÜNLÜK DETAY TABLOSU */}
       {enrichedDays.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Calendar size={16} className="text-slate-500" />
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <Calendar size={15} strokeWidth={1.75} className="text-ink-muted" />
               Günlük Doluluk Dökümü ({enrichedDays.length} Gün)
             </h3>
-            <span className="text-xs font-medium text-slate-400">
+            <span className="text-xs text-ink-faint">
               Çıkış (Check-out) günleri doluluğa dahil edilmez
             </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm whitespace-nowrap">
+            <table className="w-full border-collapse whitespace-nowrap text-left text-sm text-ink">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <th className="py-3 px-5">Tarih</th>
-                  <th className="py-3 px-4 text-center">Toplam Kapasite</th>
-                  <th className="py-3 px-4 text-center">Dolu Oda</th>
-                  <th className="py-3 px-4 text-center">Boş Oda</th>
-                  <th className="py-3 px-5 w-64">Doluluk Oranı</th>
+                <tr className="border-b border-line bg-sunken text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+                  <th className="px-5 py-3 font-medium">Tarih</th>
+                  <th className="px-4 py-3 text-right font-medium">Toplam Kapasite</th>
+                  <th className="px-4 py-3 text-right font-medium">Dolu Oda</th>
+                  <th className="px-4 py-3 text-right font-medium">Boş Oda</th>
+                  <th className="w-64 px-5 py-3 font-medium">Doluluk Oranı</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
+              <tbody className="divide-y divide-line">
                 {enrichedDays.map((day) => {
                   const isSystemToday = day.date === systemDate;
                   const theme = getOccupancyTheme(day.occupancy_rate);
@@ -633,31 +644,27 @@ const Forecast = () => {
                   return (
                     <tr
                       key={day.date}
-                      className={`transition-colors ${
-                        isSystemToday
-                          ? 'bg-blue-50/60 hover:bg-blue-50'
-                          : day.dateInfo.isWeekend
-                            ? 'bg-slate-50/50 hover:bg-slate-100/60'
-                            : 'hover:bg-slate-50/70'
+                      className={`h-14 transition duration-150 motion-reduce:transition-none hover:bg-canvas ${
+                        isSystemToday ? 'bg-canvas' : ''
                       }`}
                     >
                       {/* TARİH & GÜN */}
-                      <td className="py-3 px-5">
+                      <td className="px-5">
                         <div className="flex items-center gap-2.5">
-                          <span className="font-bold text-slate-800">
+                          <span className="font-medium tabular-nums text-ink">
                             {day.dateInfo.tableDate}
                           </span>
                           <span
-                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                            className={`rounded-md border px-1.5 py-px text-[11px] font-medium ${
                               day.dateInfo.isWeekend
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-500'
+                                ? 'border-line-strong bg-paper-100 text-ink-soft'
+                                : 'border-line bg-surface text-ink-muted'
                             }`}
                           >
                             {day.dateInfo.weekdayShort}
                           </span>
                           {isSystemToday && (
-                            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-600 text-white">
+                            <span className="inline-flex items-center rounded-md border border-brass-600/40 bg-surface px-1.5 py-px text-[11px] font-medium text-brass-600">
                               Sistem Günü
                             </span>
                           )}
@@ -665,43 +672,39 @@ const Forecast = () => {
                       </td>
 
                       {/* TOPLAM KAPASİTE */}
-                      <td className="py-3 px-4 text-center font-semibold text-slate-500">
+                      <td className="px-4 text-right tabular-nums text-ink-muted">
                         {day.total_rooms}
                       </td>
 
                       {/* DOLU ODA */}
-                      <td className="py-3 px-4 text-center font-black text-slate-800">
+                      <td className="px-4 text-right font-medium tabular-nums text-ink">
                         {day.occupied_rooms}
                       </td>
 
                       {/* BOŞ ODA / OVERBOOKING */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="px-4 text-right tabular-nums">
                         {isOverbooked ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-700 bg-rose-100 border border-rose-200 px-2 py-0.5 rounded-md">
-                            <AlertTriangle size={12} /> {day.available_rooms}
+                          <span className="inline-flex items-center gap-1 rounded-md border border-bad-line bg-bad-bg px-2 py-0.5 text-xs font-medium text-bad-fg">
+                            <AlertTriangle size={11} strokeWidth={1.75} /> {day.available_rooms}
                           </span>
                         ) : (
-                          <span
-                            className={`font-bold ${
-                              day.available_rooms === 0 ? 'text-rose-500' : 'text-emerald-600'
-                            }`}
-                          >
+                          <span className={`font-medium ${day.available_rooms === 0 ? 'text-ink-faint' : 'text-ink-soft'}`}>
                             {day.available_rooms}
                           </span>
                         )}
                       </td>
 
                       {/* DOLULUK ORANI + PROGRESS BAR */}
-                      <td className="py-3 px-5">
+                      <td className="px-5">
                         <div className="flex items-center gap-3">
-                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken">
                             <div
-                              className={`h-full rounded-full transition-all duration-300 ${theme.barBgClass}`}
+                              className={`h-full rounded-full transition-all duration-300 motion-reduce:transition-none ${theme.barBgClass}`}
                               style={{ width: `${Math.min(day.occupancy_rate, 100)}%` }}
                             />
                           </div>
                           <span
-                            className={`text-xs font-extrabold px-2 py-0.5 rounded-md border min-w-[68px] text-center ${theme.badgeClass}`}
+                            className={`inline-flex min-w-[68px] items-center justify-center rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums ${theme.badgeClass}`}
                           >
                             %{day.occupancy_rate.toFixed(1)}
                           </span>

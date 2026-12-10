@@ -9,6 +9,10 @@ import { useAuth } from '../context/AuthContext';
 import { KeyRound, User, Hotel, Loader2 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
+// Ortak alan sınıfları (brief: h-10, rounded-lg, border-control, mürekkep focus)
+const FIELD_BASE = 'w-full h-10 rounded-lg border border-control bg-surface pl-10 pr-3 text-sm text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500';
+const LABEL = 'mb-1.5 block text-xs font-medium text-ink-muted';
+
 const Login = () => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -64,49 +68,48 @@ const Login = () => {
     };
 
     return (
-        <div className="flex h-screen w-full items-center justify-center bg-slate-900 px-4">
-            <Toaster 
-                position="top-right" 
+        <div className="flex h-screen w-full items-center justify-center bg-canvas px-4">
+            <Toaster
+                position="top-right"
                 toastOptions={{
                     duration: 3500,
                     style: {
                         borderRadius: '10px',
-                        background: '#334155',
-                        color: '#fff',
+                        background: '#2E2A24',
+                        color: '#F8F5EF',
                         fontSize: '13px',
-                        fontWeight: '600'
+                        fontWeight: '500'
                     }
-                }} 
+                }}
             />
 
-            <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl border border-slate-100">
+            <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-8 shadow-overlay">
                 <div className="mb-8 flex flex-col items-center text-center">
-                    <div className="mb-3 rounded-full bg-blue-50 p-3 text-blue-600 shadow-inner">
-                        <Hotel size={32} />
+                    <div className="mb-4 inline-flex size-12 items-center justify-center rounded-xl border border-line bg-sunken text-ink">
+                        <Hotel size={22} strokeWidth={1.75} />
                     </div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-800">
+                    <h1 className="text-2xl font-semibold tracking-tight text-ink">
                         Hotel PMS Core
                     </h1>
-                    <p className="mt-1 text-sm text-slate-500">
+                    <span className="mt-2 block h-px w-8 bg-brass-600" aria-hidden="true" />
+                    <p className="mt-3 text-sm text-ink-muted">
                         Lütfen yetkili kullanıcı bilgilerinizle giriş yapın.
                     </p>
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                            Kullanıcı Adı
-                        </label>
+                        <label className={LABEL}>Kullanıcı Adı</label>
                         <div className="relative">
-                            <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                                <User size={18} />
+                            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint">
+                                <User size={16} strokeWidth={1.75} />
                             </span>
                             <input
                                 type="text"
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
                                 placeholder="örn: admin veya recep"
-                                className="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100"
+                                className={FIELD_BASE}
                                 disabled={isSubmitting}
                                 autoFocus
                             />
@@ -114,19 +117,17 @@ const Login = () => {
                     </div>
 
                     <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                            Şifre
-                        </label>
+                        <label className={LABEL}>Şifre</label>
                         <div className="relative">
-                            <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                                <KeyRound size={18} />
+                            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint">
+                                <KeyRound size={16} strokeWidth={1.75} />
                             </span>
                             <input
                                 type="password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 placeholder="••••••••"
-                                className="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100"
+                                className={FIELD_BASE}
                                 disabled={isSubmitting}
                             />
                         </div>
@@ -135,11 +136,11 @@ const Login = () => {
                     <button
                         type="submit"
                         disabled={isSubmitting}
-                        className="mt-2 w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 transition cursor-pointer flex items-center justify-center gap-2"
+                        className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-paper-50 transition duration-150 motion-reduce:transition-none hover:bg-paper-800 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer"
                     >
                         {isSubmitting ? (
                             <>
-                                <Loader2 size={16} className="animate-spin" />
+                                <Loader2 size={15} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" />
                                 Doğrulanıyor...
                             </>
                         ) : (

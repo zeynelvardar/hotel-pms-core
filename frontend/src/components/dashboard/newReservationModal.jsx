@@ -35,6 +35,12 @@ const LINKED_LOCKED_FIELDS = ['firstName', 'lastName'];
 // Kimlik değişirse bağlı kayıt artık geçerli değildir; bağ kopartılır.
 const IDENTITY_FIELDS = ['identityType', 'identityNumber'];
 
+// Ortak input / select sınıfı (brief: h-10, rounded-lg, border-control, focus mürekkep)
+const FIELD_BASE = 'w-full h-10 rounded-lg border border-control bg-surface px-3 text-sm text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500';
+const FIELD_COMPACT = 'w-full h-9 rounded-lg border border-control bg-surface px-2.5 text-xs text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500';
+const LABEL = 'mb-1.5 block text-xs font-medium text-ink-muted';
+const SECTION_TITLE = 'mb-4 text-[11px] font-medium uppercase tracking-wider text-ink-muted';
+
 const emptyGuest = () => ({
     id: null,               // Mevcut misafir kaydına bağlıysa backend guest.id
     firstName: '',
@@ -54,17 +60,24 @@ const getIdentityStatus = (identityType, identityNumber) => {
     return isValid ? 'valid' : 'invalid';
 };
 
+// Kimlik alanı durum sınıfları (hata: bad ailesi; geçerli: ok ailesi; nötr: control)
 const IDENTITY_INPUT_STYLES = {
-    valid: 'border-emerald-500 focus:ring-emerald-500 bg-emerald-50',
-    invalid: 'border-rose-500 focus:ring-rose-500 bg-rose-50',
-    idle: 'border-slate-300 focus:ring-blue-500',
+    valid: 'border-ok-dot bg-ok-bg/50 focus:border-ok-dot focus:ring-ok-dot',
+    invalid: 'border-bad-dot bg-bad-bg/50 focus:border-bad-dot focus:ring-bad-dot',
+    idle: 'border-control focus:border-ink focus:ring-ink',
 };
 
-const IdentitiyStatusIcon = ({ status, size = 16 }) => {
-    if (status === 'valid') return <CheckCircle2 size={size} className="text-emerald-500" />;
-    if (status === 'invalid') return <XCircle size={size} className="text-rose-500" />;
+const IdentityStatusIcon = ({ status, size = 16 }) => {
+    if (status === 'valid') return <CheckCircle2 size={size} strokeWidth={1.75} className="text-ok-dot" />;
+    if (status === 'invalid') return <XCircle size={size} strokeWidth={1.75} className="text-bad-dot" />;
     return null;
 };
+
+const LinkedBadge = ({ compact = false }) => (
+    <span className={`inline-flex items-center rounded-md border border-info-line bg-info-bg font-medium text-info-fg ${compact ? 'px-1.5 py-px text-[11px]' : 'px-2 py-0.5 text-xs'}`}>
+        Mevcut kayda bağlı
+    </span>
+);
 
 const buildGuestPayload = (guest) => {
     const identity = guest.identityNumber.trim();
@@ -287,8 +300,8 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
         toast((t) => (
             <div className="flex flex-col gap-2">
-                <p className="text-sm text-slate-700">
-                    Bu TC kimlik no <b>{fullName}</b> adına kayıtlı. Mevcut misafir bilgileri kullanılsın mı?
+                <p className="text-sm text-ink-soft">
+                    Bu TC kimlik no <b className="font-semibold text-ink">{fullName}</b> adına kayıtlı. Mevcut misafir bilgileri kullanılsın mı?
                 </p>
                 <div className="flex justify-end gap-2">
                     <button
@@ -297,7 +310,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                             toast.dismiss(t.id);
                             acceptExistingGuest(snapshot, target, existing);
                         }}
-                        className="px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                        className="inline-flex h-8 items-center justify-center rounded-lg bg-ink px-3 text-xs font-medium text-paper-50 transition duration-150 hover:bg-paper-800 cursor-pointer"
                     >
                         Evet
                     </button>
@@ -307,7 +320,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                             toast.dismiss(t.id);
                             rejectExistingGuest(target);
                         }}
-                        className="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                        className="inline-flex h-8 items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink transition duration-150 hover:bg-sunken cursor-pointer"
                     >
                         Hayır
                     </button>
@@ -402,57 +415,58 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     // 4. ARAYÜZ ÇİZİMİ (JSX RENDER)
     // ========================================================================
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper-900/40 backdrop-blur-[2px] p-4">
+            <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-overlay">
 
                 {/* MODAL ÜST BAŞLIK */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50 rounded-t-2xl shrink-0">
-                    <h2 className="text-lg font-bold text-slate-800">Yeni Rezervasyon Oluştur</h2>
-                    <button onClick={onClose} className="p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-700 rounded-full transition cursor-pointer" title="Kapat">
-                        <X size={20} />
+                <div className="flex shrink-0 items-center justify-between rounded-t-2xl border-b border-line bg-canvas px-6 py-5">
+                    <h2 className="text-lg font-semibold text-ink">Yeni Rezervasyon Oluştur</h2>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        title="Kapat"
+                        className="inline-flex size-9 items-center justify-center rounded-lg text-ink-muted transition duration-150 motion-reduce:transition-none hover:bg-sunken hover:text-ink cursor-pointer"
+                    >
+                        <X size={18} strokeWidth={1.75} />
                     </button>
                 </div>
 
                 {/* MODAL GÖVDE ALANI */}
-                <div className="p-6 overflow-y-auto custom-scrollbar">
+                <div className="custom-scrollbar overflow-y-auto px-6 py-6">
                     <form id="reservation-form" onSubmit={handleSubmit} className="space-y-8">
 
                         {/* BÖLÜM 1: 1. ANA MİSAFİR */}
                         <div>
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-blue-600 mb-4 flex items-center gap-2">
+                            <h3 className="mb-4 flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
                                 1. Ana Misafir (Kontrat Sahibi)
-                                {mainGuest.id && (
-                                    <span className="text-[10px] font-bold normal-case tracking-normal bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                                        Mevcut kayda bağlı
-                                    </span>
-                                )}
+                                {mainGuest.id && <LinkedBadge />}
                             </h3>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Ad</label>
-                                    <input required type="text" name="firstName" value={mainGuest.firstName} onChange={handleMainGuestChange} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <label className={LABEL}>Ad</label>
+                                    <input required type="text" name="firstName" value={mainGuest.firstName} onChange={handleMainGuestChange} className={FIELD_BASE} />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Soyad</label>
-                                    <input required type="text" name="lastName" value={mainGuest.lastName} onChange={handleMainGuestChange} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <label className={LABEL}>Soyad</label>
+                                    <input required type="text" name="lastName" value={mainGuest.lastName} onChange={handleMainGuestChange} className={FIELD_BASE} />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Cinsiyet</label>
-                                    <select name="gender" value={mainGuest.gender} onChange={handleMainGuestChange} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                                    <label className={LABEL}>Cinsiyet</label>
+                                    <select name="gender" value={mainGuest.gender} onChange={handleMainGuestChange} className={FIELD_BASE}>
                                         <option value="U">Belirtilmemiş</option>
                                         <option value="M">Erkek</option>
                                         <option value="F">Kadın</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Kimlik Türü</label>
-                                    <select name="identityType" value={mainGuest.identityType} onChange={handleMainGuestChange} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                                    <label className={LABEL}>Kimlik Türü</label>
+                                    <select name="identityType" value={mainGuest.identityType} onChange={handleMainGuestChange} className={FIELD_BASE}>
                                         <option value="tc">TC Kimlik No</option>
                                         <option value="passport">Passport No</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Kimlik Numarası</label>
+                                    <label className={LABEL}>Kimlik Numarası</label>
                                     <div className="relative">
                                         <input
                                             ref={(el) => { identityRefs.current[MAIN_KEY] = el; }}
@@ -461,16 +475,16 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                             value={mainGuest.identityNumber}
                                             onChange={handleMainGuestChange}
                                             maxLength={mainGuest.identityType === 'tc' ? 11 : 15}
-                                            className={`w-full border rounded-lg p-2 pr-8 text-sm focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[mainIdentityStatus ?? 'idle']}`}
+                                            className={`${FIELD_BASE} pr-9 tabular-nums ${IDENTITY_INPUT_STYLES[mainIdentityStatus ?? 'idle']}`}
                                         />
-                                        <div className="absolute inset-y-0 right-2 flex items-center pointer-events-none">
-                                            <IdentitiyStatusIcon status={mainIdentityStatus} />
+                                        <div className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
+                                            <IdentityStatusIcon status={mainIdentityStatus} />
                                         </div>
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Doğum Tarihi</label>
-                                    <input type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="GG.AA.YYYY" maxLength={10} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <label className={LABEL}>Doğum Tarihi</label>
+                                    <input type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="GG.AA.YYYY" maxLength={10} className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
                             </div>
                         </div>
@@ -478,31 +492,38 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                         {/* BÖLÜM 2: EK MİSAFİRLER */}
                         {extraGuests.length > 0 && (
                             <div>
-                                <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-3 border-b border-slate-100 pb-2">
+                                <h3 className="mb-3 border-b border-line pb-2 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
                                     Ek Misafirler ({extraGuests.length})
                                 </h3>
                                 <div className="space-y-4">
                                     {extraGuests.map((eg, index) => (
-                                        <div key={index} className="grid grid-cols-1 md:grid-cols-6 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg relative">
-                                            <button type="button" onClick={() => removeExtraGuest(index)} className="absolute -top-2 -right-2 bg-white text-rose-500 hover:text-rose-600 hover:bg-rose-50 p-1 rounded-full shadow-sm border border-slate-200 cursor-pointer transition" title="Ek Misafiri Kaldır"><Trash2 size={14} /></button>
+                                        <div key={index} className="relative grid grid-cols-1 gap-3 rounded-xl border border-line bg-canvas p-4 md:grid-cols-6">
+                                            <button
+                                                type="button"
+                                                onClick={() => removeExtraGuest(index)}
+                                                className="absolute -right-2 -top-2 inline-flex size-7 items-center justify-center rounded-full border border-line-strong bg-surface text-ink-muted shadow-card transition duration-150 motion-reduce:transition-none hover:bg-bad-bg hover:text-bad-fg cursor-pointer"
+                                                title="Ek Misafiri Kaldır"
+                                            >
+                                                <Trash2 size={13} strokeWidth={1.75} />
+                                            </button>
                                             {eg.id && (
-                                                <div className="col-span-6 -mt-1">
-                                                    <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">Mevcut kayda bağlı</span>
+                                                <div className="-mt-1 md:col-span-6">
+                                                    <LinkedBadge compact />
                                                 </div>
                                             )}
-                                            <div className="col-span-2"><input type="text" name="firstName" value={eg.firstName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Ad" className="w-full border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none" /></div>
-                                            <div className="col-span-2"><input type="text" name="lastName" value={eg.lastName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Soyad" className="w-full border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none" /></div>
-                                            <div className="col-span-2 flex gap-2">
-                                                <select name="gender" value={eg.gender} onChange={(e) => handleExtraGuestChange(index, e)} className="w-1/2 border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                                            <div className="md:col-span-2"><input type="text" name="firstName" value={eg.firstName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Ad" className={FIELD_COMPACT} /></div>
+                                            <div className="md:col-span-2"><input type="text" name="lastName" value={eg.lastName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Soyad" className={FIELD_COMPACT} /></div>
+                                            <div className="flex gap-2 md:col-span-2">
+                                                <select name="gender" value={eg.gender} onChange={(e) => handleExtraGuestChange(index, e)} className={`${FIELD_COMPACT} w-1/2`}>
                                                     <option value="U">Cinsiyet</option><option value="M">Erkek</option><option value="F">Kadın</option>
                                                 </select>
-                                                <input type="text" name="birthDate" value={eg.birthDate} onChange={(e) => handleExtraBirthDateChange(index, e)} placeholder="D.Tarihi (GG.AA.YYYY)" maxLength={10} className="w-1/2 border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none" />
+                                                <input type="text" name="birthDate" value={eg.birthDate} onChange={(e) => handleExtraBirthDateChange(index, e)} placeholder="D.Tarihi (GG.AA.YYYY)" maxLength={10} className={`${FIELD_COMPACT} w-1/2 tabular-nums`} />
                                             </div>
-                                            <div className="col-span-6 flex gap-2">
-                                                <select name="identityType" value={eg.identityType} onChange={(e) => handleExtraGuestChange(index, e)} className="w-1/4 border border-slate-300 rounded p-1.5 text-xs focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                                            <div className="flex gap-2 md:col-span-6">
+                                                <select name="identityType" value={eg.identityType} onChange={(e) => handleExtraGuestChange(index, e)} className={`${FIELD_COMPACT} w-1/4`}>
                                                     <option value="tc">TC</option><option value="passport">Pasaport</option>
                                                 </select>
-                                                <div className="w-3/4 relative">
+                                                <div className="relative w-3/4">
                                                     <input
                                                         ref={(el) => { identityRefs.current[index] = el; }}
                                                         type="text"
@@ -511,10 +532,10 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                         onChange={(e) => handleExtraGuestChange(index, e)}
                                                         placeholder="Kimlik/Passport No"
                                                         maxLength={eg.identityType === 'tc' ? 11 : 15}
-                                                        className={`w-full border rounded p-1.5 pr-7 text-xs focus:ring-2 outline-none ${IDENTITY_INPUT_STYLES[extraIdentityStatuses[index] ?? 'idle']}`}
+                                                        className={`${FIELD_COMPACT} pr-8 tabular-nums ${IDENTITY_INPUT_STYLES[extraIdentityStatuses[index] ?? 'idle']}`}
                                                     />
-                                                    <div className="absolute inset-y-0 right-2 flex items-center pointer-events-none">
-                                                        <IdentitiyStatusIcon status={extraIdentityStatuses[index]} size={14} />
+                                                    <div className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center">
+                                                        <IdentityStatusIcon status={extraIdentityStatuses[index]} size={14} />
                                                     </div>
                                                 </div>
                                             </div>
@@ -525,22 +546,25 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                         )}
 
                         <div>
-                            <button type="button" onClick={addExtraGuest} disabled={extraGuests.length >= MAX_EXTRA_GUESTS} className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition disabled:opacity-50 cursor-pointer">
-                                <PlusCircle size={14} /> Opsiyonel Ek Misafir Ekle
+                            <button
+                                type="button"
+                                onClick={addExtraGuest}
+                                disabled={extraGuests.length >= MAX_EXTRA_GUESTS}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition duration-150 motion-reduce:transition-none hover:bg-sunken disabled:cursor-not-allowed disabled:border-transparent disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer"
+                            >
+                                <PlusCircle size={15} strokeWidth={1.75} /> Opsiyonel Ek Misafir Ekle
                             </button>
                         </div>
-                        <hr className="border-slate-100"/>
+                        <hr className="border-line" />
 
                         {/* BÖLÜM 3: ODA TİPİ, FİZİKSEL ODA VE KONAKLAMA BİLGİLERİ */}
                         <div>
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-blue-600 mb-4">
-                                Konaklama Bilgileri
-                            </h3>
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <h3 className={SECTION_TITLE}>Konaklama Bilgileri</h3>
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
 
                                 <div className="md:col-span-1">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Acenta / Kanal</label>
-                                    <select name="agency" value={formData.agency} onChange={handleFormChange} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white font-semibold text-slate-700">
+                                    <label className={LABEL}>Acenta / Kanal</label>
+                                    <select name="agency" value={formData.agency} onChange={handleFormChange} className={FIELD_BASE}>
                                         <option value="DIRECT">Münferit (Walk-in)</option>
                                         <option value="BOOKING">Booking.com</option>
                                         <option value="EXPEDIA">Expedia</option>
@@ -555,24 +579,24 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                 </div>
 
                                 <div className="md:col-span-1">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Check-in</label>
-                                    <input required type="date" name="checkIn" value={formData.checkIn} onChange={handleFormChange} min={today} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <label className={LABEL}>Check-in</label>
+                                    <input required type="date" name="checkIn" value={formData.checkIn} onChange={handleFormChange} min={today} className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
                                 <div className="md:col-span-1">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Check-out</label>
-                                    <input required type="date" name="checkOut" value={formData.checkOut} onChange={handleFormChange} min={formData.checkIn ? getNextDay(formData.checkIn) : today} className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <label className={LABEL}>Check-out</label>
+                                    <input required type="date" name="checkOut" value={formData.checkOut} onChange={handleFormChange} min={formData.checkIn ? getNextDay(formData.checkIn) : today} className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
 
                                 <div className="md:col-span-1">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Tutar (TRY)</label>
-                                    <input type="number" step="0.01" name="totalPrice" value={formData.totalPrice} onChange={handleFormChange} placeholder="0.00" className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none font-bold" />
+                                    <label className={LABEL}>Tutar (TRY)</label>
+                                    <input type="number" step="0.01" name="totalPrice" value={formData.totalPrice} onChange={handleFormChange} placeholder="0.00" className={`${FIELD_BASE} text-right font-medium tabular-nums`} />
                                 </div>
 
                                 {/* ODA TİPİ SEÇİMİ (ZORUNLU) */}
                                 <div className="md:col-span-2">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center justify-between">
+                                    <label className={`${LABEL} flex items-center justify-between`}>
                                         <span>Satın Alınan Oda Tipi</span>
-                                        {isRoomTypesLoading && <Loader2 size={12} className="animate-spin text-blue-500" />}
+                                        {isRoomTypesLoading && <Loader2 size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none text-ink-faint" />}
                                     </label>
                                     <select
                                         required
@@ -580,7 +604,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                         value={formData.bookedRoomTypeId}
                                         onChange={handleFormChange}
                                         disabled={isRoomTypesLoading || !roomTypes?.length}
-                                        className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                                        className={FIELD_BASE}
                                     >
                                         <option value="">Oda Tipi Seçiniz...</option>
                                         {roomTypes?.map(rt => (
@@ -593,44 +617,44 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
                                 {/* FİZİKSEL ODA SEÇİMİ */}
                                 <div className="md:col-span-2">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                                    <label className={LABEL}>
                                         Fiziksel Oda (Opsiyonel / Blokaj)
                                     </label>
                                     <button
                                         type="button"
                                         onClick={() => setIsRoomModalOpen(true)}
                                         disabled={!formData.bookedRoomTypeId}
-                                        className={`w-full flex items-center justify-between p-2 text-sm border rounded-lg transition-colors outline-none
-                                            ${!formData.bookedRoomTypeId
-                                                ? 'bg-slate-100 border-slate-300 text-slate-400 cursor-not-allowed'
-                                                : formData.roomId
-                                                    ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold hover:bg-blue-100 cursor-pointer shadow-sm'
-                                                    : 'bg-white border-slate-300 text-slate-700 hover:border-blue-400 hover:bg-slate-50 cursor-pointer'
-                                            }`}
                                         title={!formData.bookedRoomTypeId ? "Oda seçimi için önce Oda Tipini belirlemelisiniz" : "Oda Seçim Ekranını Aç"}
+                                        className={`flex h-10 w-full items-center justify-between rounded-lg border px-3 text-sm outline-none transition duration-150 motion-reduce:transition-none
+                                            ${!formData.bookedRoomTypeId
+                                                ? 'cursor-not-allowed border-line bg-paper-100 text-paper-500'
+                                                : formData.roomId
+                                                    ? 'cursor-pointer border-ink bg-surface font-medium text-ink ring-1 ring-ink hover:bg-sunken'
+                                                    : 'cursor-pointer border-control bg-surface text-ink-soft hover:bg-sunken'
+                                            }`}
                                     >
                                         <span className="flex items-center gap-2">
-                                            <DoorOpen size={16} className={formData.roomId ? 'text-blue-600' : 'text-slate-400'} />
+                                            <DoorOpen size={15} strokeWidth={1.75} className={formData.roomId ? 'text-ink' : 'text-ink-muted'} />
                                             {getRoomLabel()}
                                         </span>
-                                        <span className="text-xs font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded">
+                                        <span className="rounded-md border border-line-strong bg-sunken px-2 py-0.5 text-xs font-medium text-ink-soft">
                                             Seç / Değiştir
                                         </span>
                                     </button>
                                 </div>
 
-                                {/* Bilgi Kutusu */}
-                                <div className="md:col-span-4 bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2">
-                                    <Info size={16} className="text-amber-600 shrink-0 mt-0.5" />
-                                    <p className="text-[11px] text-amber-700 leading-relaxed font-medium">
+                                {/* Bilgi Kutusu (nötr callout: bilgi bildirimi, uyarı değil) */}
+                                <div className="flex items-start gap-2 rounded-lg border border-line bg-canvas p-3 md:col-span-4">
+                                    <Info size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-muted" />
+                                    <p className="text-xs leading-relaxed text-ink-soft">
                                         Fiziksel oda seçmek zorunlu değildir. İstenilen "Oda Tipi"ni belirleyerek rezervasyonu
-                                        <strong> blokajsız (havuzda)</strong> açabilirsiniz. Fiziksel odayı daha sonra atayabilirsiniz.
+                                        <strong className="font-medium text-ink"> blokajsız (havuzda)</strong> açabilirsiniz. Fiziksel odayı daha sonra atayabilirsiniz.
                                     </p>
                                 </div>
 
                                 <div className="md:col-span-4">
-                                    <label className="block text-xs font-semibold text-slate-600 mb-1">Notlar</label>
-                                    <input type="text" name="notes" value={formData.notes} onChange={handleFormChange} placeholder="Özel istekler, geç giriş, balayı paketi vb." className="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+                                    <label className={LABEL}>Notlar</label>
+                                    <input type="text" name="notes" value={formData.notes} onChange={handleFormChange} placeholder="Özel istekler, geç giriş, balayı paketi vb." className={FIELD_BASE} />
                                 </div>
                             </div>
                         </div>
@@ -638,11 +662,11 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                 </div>
 
                 {/* MODAL ALT PANEL (FOOTER) */}
-                <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-3 rounded-b-2xl shrink-0">
+                <div className="flex shrink-0 items-center justify-end gap-3 rounded-b-2xl border-t border-line bg-canvas px-6 py-4">
                     <button
                         type="button"
                         onClick={onClose}
-                        className="px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                        className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-ink-soft transition duration-150 motion-reduce:transition-none hover:bg-sunken cursor-pointer"
                     >
                         İptal
                     </button>
@@ -650,9 +674,9 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                         form="reservation-form"
                         type="submit"
                         disabled={createMutation.isPending || hasInvalidIdentity || !formData.bookedRoomTypeId}
-                        className="flex items-center gap-2 px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 rounded-lg shadow-sm transition cursor-pointer"
+                        className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 motion-reduce:transition-none hover:bg-paper-800 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer"
                     >
-                        {createMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                        {createMutation.isPending ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> : <CheckCircle2 size={15} strokeWidth={1.75} />}
                         Kaydet
                     </button>
                 </div>

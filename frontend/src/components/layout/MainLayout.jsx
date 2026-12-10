@@ -27,29 +27,30 @@ const MainLayout = () => {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50">
+    <div className="flex h-screen bg-canvas">
       <Toaster position="top-right" />
 
       {/* Sidebar */}
-      <aside className="w-64 bg-slate-900 text-white flex flex-col shrink-0">
-        <div className="p-6">
-          <h1 className="text-xl font-bold tracking-tight text-blue-400">HOTEL PMS CORE</h1>
+      <aside className="w-60 shrink-0 bg-side text-side-text flex flex-col">
+        <div className="px-6 py-6">
+          <h1 className="text-lg font-semibold tracking-tight text-paper-50">HOTEL PMS CORE</h1>
+          <span className="mt-1 block h-px w-8 bg-brass-400" aria-hidden="true" />
         </div>
-        <nav className="flex-1 px-4 space-y-1.5">
+        <nav className="flex-1 px-3 space-y-1">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition ${
+                `flex h-10 items-center gap-3 px-3 rounded-lg text-sm font-medium transition duration-150 motion-reduce:transition-none ${
                   isActive
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-side-hover text-paper-50 shadow-[inset_2px_0_0_theme(colors.brass.400)]'
+                    : 'text-side-text hover:bg-side-hover hover:text-paper-50'
                 }`
               }
             >
-              <Icon size={18} /> {label}
+              <Icon size={18} strokeWidth={1.75} /> {label}
             </NavLink>
           ))}
         </nav>
@@ -57,25 +58,25 @@ const MainLayout = () => {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shrink-0">
-          <h2 className="text-lg font-semibold text-slate-800">{pageTitle}</h2>
+        <header className="h-16 bg-surface border-b border-line flex items-center justify-between px-8 shrink-0">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">{pageTitle}</h2>
           <div className="flex items-center gap-4">
-            <div className="text-right text-xs">
-              <p className="font-semibold text-slate-700">{user?.username}</p>
-              <p className="text-slate-400 uppercase tracking-wider">{user?.role}</p>
+            <div className="text-right">
+              <p className="text-sm font-medium text-ink-soft">{user?.username}</p>
+              <p className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">{user?.role}</p>
             </div>
             <button
               type="button"
               onClick={handleLogout}
               title="Çıkış Yap"
-              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition cursor-pointer"
+              className="inline-flex size-9 items-center justify-center rounded-lg text-ink-muted hover:bg-sunken hover:text-ink transition duration-150 motion-reduce:transition-none cursor-pointer"
             >
-              <LogOut size={18} />
+              <LogOut size={18} strokeWidth={1.75} />
             </button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-x-hidden overflow-y-auto p-6">
+        <main className="flex-1 overflow-x-hidden overflow-y-auto px-8 py-8">
           <Outlet />
         </main>
       </div>

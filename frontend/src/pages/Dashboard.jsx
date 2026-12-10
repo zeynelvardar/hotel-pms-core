@@ -68,15 +68,16 @@ const API_FILTER_KEYS = {
 
 const DATE_FILTER_KEYS = new Set(['checkIn', 'checkOut']); // Bu Set, filtreleri paketlerken "Hangi alanların tarih filtresi olduğunu" saniyeler içinde ayırt edip, ona göre özel bir tarih işleminden geçirmek için kullandığımız akıllı bir kontrol listesidir!
 
+// Sekmeler tek tip KPI kartıdır; renk yerine seçili durum (mürekkep kenarlık + ikon zemini) kullanılır.
 const TABS = [
-  { id: 'reservations', apiTab: 'reservations', label: 'Bekleyenler', icon: CalendarDays, countKey: null, baseColor: 'text-indigo-600', activeClass: 'bg-indigo-50 border-indigo-400 text-indigo-800' },
-  { id: 'arrivals', apiTab: 'arrivals', label: 'Bugün Gelecekler', icon: LogIn, countKey: 'arrivals', baseColor: 'text-emerald-600', activeClass: 'bg-emerald-50 border-emerald-400 text-emerald-800' },
-  { id: 'arrivedToday', apiTab: 'arrived_today', label: 'Gerçekleşen Girişler', icon: CheckSquare, countKey: 'arrived_today', baseColor: 'text-teal-600', activeClass: 'bg-teal-50 border-teal-400 text-teal-800' },
-  { id: 'inHouse', apiTab: 'in_house', label: 'Konaklayanlar', icon: Users, countKey: 'in_house', baseColor: 'text-blue-600', activeClass: 'bg-blue-50 border-blue-400 text-blue-800' },
-  { id: 'departures', apiTab: 'departures', label: 'Beklenen Çıkışlar', icon: LogOut, countKey: 'departures', baseColor: 'text-amber-600', activeClass: 'bg-amber-50 border-amber-400 text-amber-800' },
-  { id: 'checkedOut', apiTab: 'checked_out', label: 'Ayrılanlar', icon: History, countKey: null, baseColor: 'text-slate-600', activeClass: 'bg-slate-50 border-slate-400 text-slate-800' },
-  { id: 'cancelled', apiTab: 'cancelled', label: 'İptal / No-Show', icon: Ban, countKey: null, baseColor: 'text-rose-600', activeClass: 'bg-rose-50 border-rose-400 text-rose-800' },
-  { id: 'allRecords', apiTab: 'all_records', label: 'Tüm Kayıtlar', icon: Database, countKey: null, baseColor: 'text-slate-400', activeClass: 'bg-slate-100 border-slate-300 text-slate-700' },
+  { id: 'reservations', apiTab: 'reservations', label: 'Bekleyenler', icon: CalendarDays, countKey: null },
+  { id: 'arrivals', apiTab: 'arrivals', label: 'Bugün Gelecekler', icon: LogIn, countKey: 'arrivals' },
+  { id: 'arrivedToday', apiTab: 'arrived_today', label: 'Gerçekleşen Girişler', icon: CheckSquare, countKey: 'arrived_today' },
+  { id: 'inHouse', apiTab: 'in_house', label: 'Konaklayanlar', icon: Users, countKey: 'in_house' },
+  { id: 'departures', apiTab: 'departures', label: 'Beklenen Çıkışlar', icon: LogOut, countKey: 'departures' },
+  { id: 'checkedOut', apiTab: 'checked_out', label: 'Ayrılanlar', icon: History, countKey: null },
+  { id: 'cancelled', apiTab: 'cancelled', label: 'İptal / No-Show', icon: Ban, countKey: null },
+  { id: 'allRecords', apiTab: 'all_records', label: 'Tüm Kayıtlar', icon: Database, countKey: null },
 ];
 
 /** UI filtrelerini backend parametrelerine çevirir; boş ve yarım tarihleri atlar. */
@@ -137,8 +138,8 @@ const Dashboard = () => {
   );
 
   const debouncedState = useDebounce(
-  { activeTab, filters },
-  300
+    { activeTab, filters },
+    300
   );
 
   const apiFilters = useMemo(() => {
@@ -146,7 +147,7 @@ const Dashboard = () => {
     // filtre gönderme.
     if (debouncedState.activeTab !== activeTab) {
       return {};
-  }
+    }
 
     return buildApiFilters(debouncedState.filters);
   }, [debouncedState, activeTab]);
@@ -165,7 +166,7 @@ const Dashboard = () => {
   // ==========================================
   // Sonsuz listedeki kayıtlar; açık kart her zaman canlı listeden türetilir
   const rows = useMemo(() => flattenUniqueResults(reservationsQuery.data), [reservationsQuery.data]);
-  
+
   const totalCount = reservationsQuery.data?.pages?.[0]?.count ?? 0;
 
   const selectedReservation = useMemo( //state içindeki seçili rez'in verisini dönüyor
@@ -182,7 +183,6 @@ const Dashboard = () => {
   const handleTabChange = (tabId) => {
     if (tabId === activeTab) return;
 
-    
     // Sekmeler arası filtre/sıralama kalıntısı taşınmaz.
     setActiveTab(tabId);
     setFilters(EMPTY_FILTERS);
@@ -216,38 +216,38 @@ const Dashboard = () => {
     toast.custom(
       (t) => (
         <div
-        className={`mt-24 max-w-lg w-full bg-white shadow-2xl rounded-2xl pointer-events-auto border border-slate-200 ring-1 ring-slate-900/10 overflow-hidden transition-all duration-200 ${
-          t.visible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-2 scale-95'
-        }`}
+          className={`mt-24 w-full max-w-lg pointer-events-auto overflow-hidden rounded-2xl border border-line bg-surface shadow-overlay transition duration-150 motion-reduce:transition-none ${
+            t.visible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-2 scale-95'
+          }`}
         >
-          <div className="p-6 flex items-start gap-4">
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 shrink-0">
-              <AlertTriangle size={24} />
+          <div className="flex items-start gap-4 px-6 py-6">
+            <div className="shrink-0 rounded-xl border border-warn-line bg-warn-bg p-3 text-warn-fg">
+              <AlertTriangle size={20} strokeWidth={1.75} />
             </div>
 
             <div className="flex-1">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-base font-bold text-slate-800">
+                <h3 className="text-lg font-semibold text-ink">
                   Gün Sonu (Night Audit) Onayı
                 </h3>
                 {systemDate && (
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-slate-100 text-slate-600">
+                  <span className="inline-flex items-center rounded-md border border-quiet-line bg-quiet-bg px-2 py-0.5 text-xs font-medium tabular-nums text-quiet-fg">
                     {formatDate(systemDate)}
                   </span>
                 )}
               </div>
 
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Dünden kalan gelmemiş misafirler <strong className="text-rose-600">No-Show</strong> olarak işaretlenecek ve sistem günü bir sonraki güne atlayacaktır. Onaylıyor musunuz?
+              <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                Dünden kalan gelmemiş misafirler <strong className="font-medium text-bad-fg">No-Show</strong> olarak işaretlenecek ve sistem günü bir sonraki güne atlayacaktır. Onaylıyor musunuz?
               </p>
             </div>
           </div>
 
-          <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-3">
+          <div className="flex items-center justify-end gap-3 border-t border-line bg-canvas px-6 py-4">
             <button
               type="button"
               onClick={() => toast.dismiss(t.id)}
-              className="px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200/70 rounded-lg transition cursor-pointer"
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-ink-soft transition duration-150 hover:bg-sunken motion-reduce:transition-none cursor-pointer"
             >
               Vazgeç
             </button>
@@ -257,9 +257,9 @@ const Dashboard = () => {
                 toast.dismiss(t.id);
                 runNightAudit();
               }}
-              className="flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-lg shadow-sm transition cursor-pointer"
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 hover:bg-paper-800 motion-reduce:transition-none cursor-pointer"
             >
-              <MoonStar size={16} />
+              <MoonStar size={16} strokeWidth={1.75} />
               Onayla ve Başlat
             </button>
           </div>
@@ -275,7 +275,7 @@ const Dashboard = () => {
 
   const handleQuickRoomAssign = (selectedRoomId) => {
     if (!assignTargetReservation) return;
-    
+
     // Seçilen oda mevcut odayla aynıysa gereksiz API çağrısını önle
     if (String(assignTargetReservation.room_id || '') === String(selectedRoomId || '')) {
       setAssignTargetReservation(null);
@@ -287,55 +287,57 @@ const Dashboard = () => {
       data: { room_id: selectedRoomId },
     });
   };
-  
+
   // ==========================================
   // 1.5 EKRAN ÇİZİMİ (RENDER)
   // ==========================================
   return (
-    <div className="space-y-6 max-w-7xl mx-auto md:p-6">
+    <div className="mx-auto max-w-7xl space-y-6">
       {/* 1.5.1 Üst Bilgi (Header) ve Butonlar */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-800">Operasyon Panosu</h2>
-          <div className="flex items-center gap-3 mt-1">
-            <p className="text-sm text-slate-500">Günlük Resepsiyon Akışı</p>
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">Operasyon Panosu</h2>
+          <div className="mt-1 flex items-center gap-3">
+            <p className="text-sm text-ink-muted">Günlük Resepsiyon Akışı</p>
             {isSyncing && (
-              <span className="flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-600">
-                <RefreshCw size={12} className="animate-spin" /> Eşitleniyor...
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-info-line bg-info-bg px-2 py-0.5 text-xs font-medium text-info-fg">
+                <RefreshCw size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> Eşitleniyor...
               </span>
             )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 text-slate-700 px-3.5 py-2 rounded-lg text-xs font-semibold shadow-inner">
-            <Calendar size={15} className="text-blue-600" />
-            <span className="text-slate-500">Sistem Günü:</span>
-            <span className="font-bold text-slate-900">
+          <div className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-sunken px-3 text-xs">
+            <Calendar size={15} strokeWidth={1.75} className="text-ink-muted" />
+            <span className="text-ink-muted">Sistem Günü:</span>
+            <span className="font-semibold tabular-nums text-ink">
               {isDateLoading ? 'Yükleniyor...' : (systemDate ? formatDate(systemDate) : 'Belirsiz')}
             </span>
           </div>
 
           <button
+            type="button"
             onClick={handleNightAudit}
             disabled={isAuditPending}
-            className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-400 text-white px-4 py-2.5 rounded-lg text-sm font-bold shadow-sm transition cursor-pointer"
-            >
-              {isAuditPending ? <RefreshCw size={18} className="animate-spin" /> : <MoonStar size={18} />}
-              Gün Sonu Yap 
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition duration-150 hover:bg-sunken disabled:cursor-not-allowed disabled:border-transparent disabled:bg-paper-200 disabled:text-paper-500 motion-reduce:transition-none cursor-pointer"
+          >
+            {isAuditPending ? <RefreshCw size={16} strokeWidth={1.75} className="animate-spin" /> : <MoonStar size={16} strokeWidth={1.75} />}
+            Gün Sonu Yap
           </button>
 
           <button
+            type="button"
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg text-sm font-semibold shadow-sm transition cursor-pointer"
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 hover:bg-paper-800 motion-reduce:transition-none cursor-pointer"
           >
-            <Plus size={18} /> Yeni Rezervasyon
+            <Plus size={16} strokeWidth={1.75} /> Yeni Rezervasyon
           </button>
         </div>
       </div>
 
-      {/* 1.5.2 Sekmeler (8 Kolonlu Grid) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {/* 1.5.2 Sekmeler (KPI kartları) */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -345,23 +347,28 @@ const Dashboard = () => {
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => handleTabChange(tab.id)}
-              className={`flex items-center justify-between p-4 rounded-xl border-2 transition-all text-left cursor-pointer ${
+              className={`flex items-center justify-between rounded-xl border p-5 text-left transition duration-150 motion-reduce:transition-none cursor-pointer ${
                 isActive
-                  ? tab.activeClass
-                  : 'bg-white border-slate-200 hover:border-slate-300 text-slate-600 hover:shadow-sm'
+                  ? 'border-ink bg-surface ring-1 ring-ink'
+                  : 'border-line bg-surface shadow-card hover:border-line-strong'
               }`}
             >
               <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg bg-white shadow-sm ${tab.baseColor}`}>
-                  <Icon size={20} strokeWidth={2.5} />
+                <div className={`inline-flex size-9 shrink-0 items-center justify-center rounded-lg ${
+                  isActive ? 'bg-ink text-paper-50' : 'border border-line bg-sunken text-ink-muted'
+                }`}>
+                  <Icon size={18} strokeWidth={1.75} />
                 </div>
                 <div>
-                  <span className={`text-[11px] font-bold uppercase tracking-wider block mb-0.5 ${isActive ? tab.baseColor : 'text-slate-400'}`}>
+                  <span className={`mb-0.5 block text-[11px] font-medium uppercase tracking-wider ${isActive ? 'text-ink' : 'text-ink-muted'}`}>
                     {tab.label}
                   </span>
                   {badgeValue !== null && (
-                    <span className="text-xl font-black">{badgeValue}</span>
+                    <span className={`text-3xl font-semibold tabular-nums ${badgeValue === 0 ? 'text-ink-faint' : 'text-ink'}`}>
+                      {badgeValue}
+                    </span>
                   )}
                 </div>
               </div>
@@ -371,45 +378,45 @@ const Dashboard = () => {
       </div>
 
       {/* 1.5.3 Tablo Üst Bilgisi (Bağlamsal Sayaç) */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-1">
-        <p className="text-sm text-slate-500">
+      <div className="flex flex-col gap-3 px-1 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-ink-muted">
           Gösterilen:{' '}
-          <span className="font-bold text-slate-800">{rows.length.toLocaleString('tr-TR')}</span>
+          <span className="font-semibold tabular-nums text-ink">{rows.length.toLocaleString('tr-TR')}</span>
           {' / '}
-          <span className="font-bold text-slate-800">{totalCount.toLocaleString('tr-TR')}</span>
+          <span className="font-semibold tabular-nums text-ink">{totalCount.toLocaleString('tr-TR')}</span>
         </p>
 
         {hasActiveFilters && (
           <button
             type="button"
             onClick={handleClearFilters}
-            className="inline-flex items-center gap-1.5 self-start"
+            className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg px-2.5 text-sm font-medium text-ink-soft transition duration-150 hover:bg-sunken motion-reduce:transition-none cursor-pointer"
           >
-            <X size={14} /> Filtreleri Temizle
+            <X size={14} strokeWidth={1.75} /> Filtreleri Temizle
           </button>
         )}
       </div>
 
       {/* 1.5.4 Tablo Bileşeni (Kontrollü filtre/sıralama + sonsuz kaydırma) */}
-      <ReservationTable 
-      query={reservationsQuery}
-      filters={filters}
-      onFilterChange={handleFilterChange}
-      sortConfig={sortConfig}
-      onSort={handleSort}
-      onRowDoubleClick={handleRowDoubleClick}
-      onOpenRoomAssign={setAssignTargetReservation}
+      <ReservationTable
+        query={reservationsQuery}
+        filters={filters}
+        onFilterChange={handleFilterChange}
+        sortConfig={sortConfig}
+        onSort={handleSort}
+        onRowDoubleClick={handleRowDoubleClick}
+        onOpenRoomAssign={setAssignTargetReservation}
       />
 
       {/* 1.5.5 Yeni Rezervasyon Modalı */}
-      <NewReservationModal 
-      isOpen={isModalOpen}
-      onClose={() => setIsModalOpen(false)}
+      <NewReservationModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
       />
 
       {/* 1.5.6 Rezervasyon Kartı Modalı (canlı listeden türetilir) */}
       {selectedReservation && (
-        <ReservationCardModal 
+        <ReservationCardModal
           isOpen={isReservationCardOpen}
           onClose={() => {
             setIsReservationCardOpen(false);

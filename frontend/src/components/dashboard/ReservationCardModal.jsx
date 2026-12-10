@@ -11,13 +11,22 @@ import { X, Save, Users, Calendar, Building, CreditCard, FileText, Ban, Loader2,
 import GuestCardModal from './GuestCardModal';
 import RoomAssignmentModal from './RoomAssignmentModal';
 
+// Ortak form sınıfları (brief: h-10 input, rounded-lg, border-control, mürekkep focus)
+const FIELD_BASE = 'w-full h-10 rounded-lg border border-control bg-surface px-3 text-sm text-ink outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink read-only:bg-sunken read-only:text-ink-soft disabled:bg-sunken disabled:text-ink-soft disabled:border-line';
+const LABEL = 'mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-muted';
+const SECTION_TITLE = 'text-[11px] font-medium uppercase tracking-wider text-ink-muted';
+const BTN_PRIMARY = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 motion-reduce:transition-none hover:bg-paper-800 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer';
+const BTN_SECONDARY = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition duration-150 motion-reduce:transition-none hover:bg-sunken disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer';
+const BTN_GHOST = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-ink-soft transition duration-150 motion-reduce:transition-none hover:bg-sunken cursor-pointer';
+const BTN_DANGER = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-bad-fg px-4 text-sm font-medium text-surface transition duration-150 motion-reduce:transition-none hover:opacity-90 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer';
+
 const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // ==========================================
     // 1. YEREL DURUM (LOCAL STATE)
     // ==========================================
     const [formData, setFormData] = useState(null);
     const [isEditing, setIsEditing] = useState(false);
-    
+
     // Alt Modallar
     const [selectedGuestId, setSelectedGuestId] = useState(null);
     const [isGuestCardOpen, setIsGuestCardOpen] = useState(false);
@@ -35,7 +44,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     const updateMutation = useUpdateReservation(() => {
         setIsEditing(false);
     });
-    
+
     const { cancelRes, isCancelling } = useReservationAction();
 
     // ==========================================
@@ -69,7 +78,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                     notes: currentData.notes || '',
                     status: currentData.status,
                     roomId: currentData.room_id || null,
-                    
+
                     _displayRoomNumber: currentData.room_number,
                     _displayRoomTypeCode: currentData.booked_room_type_code
                 });
@@ -98,6 +107,8 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
         return `Blokajsız Bekliyor (${formData._displayRoomTypeCode})`;
     };
 
+    const hasRoom = Boolean(formData.roomId || formData._displayRoomNumber);
+
     // ==========================================
     // 6. AKSİYON İŞLEYİCİLER
     // ==========================================
@@ -107,10 +118,10 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     };
 
     const handleRoomAssign = (newRoomId, newRoomNumber = null) => {
-        setFormData(prev => ({ 
-            ...prev, 
-            roomId: newRoomId, 
-            _displayRoomNumber: newRoomNumber 
+        setFormData(prev => ({
+            ...prev,
+            roomId: newRoomId,
+            _displayRoomNumber: newRoomNumber
         }));
     };
 
@@ -160,51 +171,59 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // 7. EKRAN ÇİZİMİ (RENDER)
     // ==========================================
     return (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl flex flex-col max-h-[90vh] overflow-hidden relative">
-                
-                <div className="flex items-center justify-between px-6 py-4 bg-slate-800 text-white">
-                    <div>
-                        <h2 className="text-lg font-bold flex items-center gap-2">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-paper-900/40 backdrop-blur-[2px] p-4">
+            <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-overlay">
+
+                {/* Başlık */}
+                <div className="flex shrink-0 items-start justify-between gap-4 rounded-t-2xl border-b border-line bg-canvas px-6 py-5">
+                    <div className="min-w-0">
+                        <h2 className="flex items-center gap-2 text-lg font-semibold text-ink">
                             <span>Rezervasyon Kartı</span>
-                            <span className="text-xs bg-slate-700 px-2 py-0.5 rounded-full border border-slate-600">
+                            <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-xs font-medium text-ink-soft">
                                 Ref: #{formData.id}
                             </span>
                         </h2>
-                        
-                        <div className="flex items-center gap-2 mt-1.5">
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
                                 onClick={() => isEditing && setIsRoomModalOpen(true)}
                                 disabled={!isEditing || isReadOnly}
-                                className={`text-[11px] font-bold px-2 py-0.5 rounded border transition-colors flex items-center gap-1
-                                    ${(!formData.roomId && !formData._displayRoomNumber) 
-                                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50' 
-                                        : 'bg-blue-500/20 text-blue-300 border-blue-500/50'}
-                                    ${isEditing && !isReadOnly ? 'cursor-pointer hover:bg-slate-700 hover:border-slate-400' : 'cursor-default'}
-                                `}
                                 title={isEditing && !isReadOnly ? "Oda blokajını değiştirmek için tıklayın" : ""}
+                                className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition duration-150 motion-reduce:transition-none
+                                    ${hasRoom
+                                        ? 'border-info-line bg-info-bg text-info-fg'
+                                        : 'border-warn-line bg-warn-bg text-warn-fg'}
+                                    ${isEditing && !isReadOnly ? 'cursor-pointer hover:brightness-95' : 'cursor-default'}
+                                `}
                             >
-                                <DoorOpen size={12} />
+                                <span className={`size-1.5 rounded-full ${hasRoom ? 'bg-info-dot' : 'bg-warn-dot'}`} aria-hidden="true" />
+                                <DoorOpen size={12} strokeWidth={1.75} />
                                 {getRoomLabel()}
                             </button>
-                            <span className="text-xs text-slate-300 opacity-80">
+                            <span className="text-xs text-ink-muted">
                                 Statü: {currentData.status_display}
                             </span>
                         </div>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-slate-700 rounded-full transition cursor-pointer">
-                        <X size={20} />
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        title="Kapat"
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition duration-150 motion-reduce:transition-none hover:bg-sunken hover:text-ink cursor-pointer"
+                    >
+                        <X size={18} strokeWidth={1.75} />
                     </button>
                 </div>
 
-                <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
-                    
-                    <div className="w-full md:w-1/2 p-6 overflow-y-auto border-r border-slate-100 bg-slate-50/50">
-                        <div className="flex justify-between items-center mb-4">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">Konaklama Detayı</h3>
+                <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
+
+                    {/* Sol: Konaklama detayı */}
+                    <div className="custom-scrollbar w-full overflow-y-auto border-line bg-canvas px-6 py-6 md:w-1/2 md:border-r">
+                        <div className="mb-5 flex items-center justify-between">
+                            <h3 className={SECTION_TITLE}>Konaklama Detayı</h3>
                             {!isReadOnly && !isEditing && (
-                                <button type="button" onClick={() => setIsEditing(true)} className="text-xs font-bold text-blue-600 hover:text-blue-700 cursor-pointer px-2 py-1 rounded hover:bg-blue-50 transition">
+                                <button type="button" onClick={() => setIsEditing(true)} className={`${BTN_GHOST} h-8 px-3`}>
                                     Düzenle
                                 </button>
                             )}
@@ -212,11 +231,11 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
 
                         <form id="res-card-form" onSubmit={handleSave} className="space-y-4">
                             <div>
-                                <label className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1">
-                                    <span className="flex items-center gap-1.5"><Building size={14} /> Acenta / Kanal</span>
-                                    {isAgenciesLoading && <Loader2 size={12} className="animate-spin text-blue-500" />}
+                                <label className={`${LABEL} justify-between`}>
+                                    <span className="flex items-center gap-1.5"><Building size={13} strokeWidth={1.75} /> Acenta / Kanal</span>
+                                    {isAgenciesLoading && <Loader2 size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none text-ink-faint" />}
                                 </label>
-                                <select name="agency" value={formData.agency} onChange={handleChange} disabled={!isEditing || isReadOnly || isAgenciesLoading} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500">
+                                <select name="agency" value={formData.agency} onChange={handleChange} disabled={!isEditing || isReadOnly || isAgenciesLoading} className={FIELD_BASE}>
                                     {agencyChoices?.map((choice) => (
                                         <option key={choice.value} value={choice.value}>
                                             {choice.label}
@@ -227,48 +246,48 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mb-1">
-                                        <Calendar size={14} /> Check-in
+                                    <label className={LABEL}>
+                                        <Calendar size={13} strokeWidth={1.75} /> Check-in
                                     </label>
-                                    <input type="date" name="checkIn" value={formData.checkIn} onChange={handleChange} disabled={!isEditing || isReadOnly || isCheckInLocked} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
-                                    {isCheckInLocked && <span className="text-[9px] font-bold text-rose-500 mt-1 block">Konaklayan misafir (kilitli)</span>}
+                                    <input type="date" name="checkIn" value={formData.checkIn} onChange={handleChange} disabled={!isEditing || isReadOnly || isCheckInLocked} className={`${FIELD_BASE} tabular-nums`} />
+                                    {isCheckInLocked && <span className="mt-1.5 block text-[11px] font-medium text-ink-muted">Konaklayan misafir (kilitli)</span>}
                                 </div>
                                 <div>
-                                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mb-1">
-                                        <Calendar size={14} /> Check-out
+                                    <label className={LABEL}>
+                                        <Calendar size={13} strokeWidth={1.75} /> Check-out
                                     </label>
-                                    <input type="date" name="checkOut" value={formData.checkOut} onChange={handleChange} min={formData.checkIn ? getNextDay(formData.checkIn) : ''} disabled={!isEditing || isReadOnly} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                                    <input type="date" name="checkOut" value={formData.checkOut} onChange={handleChange} min={formData.checkIn ? getNextDay(formData.checkIn) : ''} disabled={!isEditing || isReadOnly} className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
                             </div>
 
                             <div>
-                                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mb-1">
-                                    <CreditCard size={14} /> Toplam Tutar (TRY)
+                                <label className={LABEL}>
+                                    <CreditCard size={13} strokeWidth={1.75} /> Toplam Tutar (TRY)
                                 </label>
-                                <input type="number" step="0.01" name="totalPrice" value={formData.totalPrice} onChange={handleChange} disabled={!isEditing || isReadOnly} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                                <input type="number" step="0.01" name="totalPrice" value={formData.totalPrice} onChange={handleChange} disabled={!isEditing || isReadOnly} className={`${FIELD_BASE} text-right font-medium tabular-nums`} />
                             </div>
                             <div>
-                                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mb-1">
-                                    <FileText size={14} /> Operasyonel Notlar
+                                <label className={LABEL}>
+                                    <FileText size={13} strokeWidth={1.75} /> Operasyonel Notlar
                                 </label>
-                                <textarea name="notes" value={formData.notes} onChange={handleChange} disabled={!isEditing || isReadOnly} rows="3" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500 resize-none custom-scrollbar" />
+                                <textarea name="notes" value={formData.notes} onChange={handleChange} disabled={!isEditing || isReadOnly} rows="3" className={`${FIELD_BASE} h-auto resize-none py-2.5 custom-scrollbar`} />
                             </div>
 
-                            <div className="flex items-center justify-between pt-4 mt-2 border-t border-slate-200">
+                            <div className="mt-2 flex items-center justify-between border-t border-line pt-4">
                                 {formData.status === 'RESERVED' && !isEditing && (
-                                    <button type="button" onClick={handleCancelReservation} disabled={isCancelling} className="flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-3 py-2 rounded-lg transition cursor-pointer disabled:opacity-50">
-                                        {isCancelling ? <Loader2 size={14} className="animate-spin" /> : <Ban size={14} />} 
+                                    <button type="button" onClick={handleCancelReservation} disabled={isCancelling} className={`${BTN_DANGER} h-8 px-3 text-xs`}>
+                                        {isCancelling ? <Loader2 size={13} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> : <Ban size={13} strokeWidth={1.75} />}
                                         İptal Et
                                     </button>
                                 )}
-                                
+
                                 {isEditing && (
-                                    <div className="flex gap-2 w-full justify-end">
-                                        <button type="button" onClick={handleCancelEdit} className="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-200 rounded-lg transition cursor-pointer">
+                                    <div className="flex w-full justify-end gap-2">
+                                        <button type="button" onClick={handleCancelEdit} className={BTN_GHOST}>
                                             Vazgeç
                                         </button>
-                                        <button type="submit" disabled={updateMutation.isPending} className="flex items-center gap-1.5 px-6 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 rounded-lg transition cursor-pointer shadow-sm">
-                                            {updateMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} 
+                                        <button type="submit" disabled={updateMutation.isPending} className={BTN_PRIMARY}>
+                                            {updateMutation.isPending ? <Loader2 size={14} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> : <Save size={14} strokeWidth={1.75} />}
                                             Kaydet
                                         </button>
                                     </div>
@@ -277,59 +296,68 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                         </form>
                     </div>
 
-                    <div className="w-full md:w-1/2 p-6 bg-white overflow-y-auto custom-scrollbar flex flex-col">
-                        <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                                <Users size={16} className="text-blue-500"/> Odadaki Misafirler
+                    {/* Sağ: Odadaki misafirler */}
+                    <div className="custom-scrollbar flex w-full flex-col overflow-y-auto bg-surface px-6 py-6 md:w-1/2">
+                        <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+                            <h3 className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+                                <Users size={14} strokeWidth={1.75} className="text-ink-muted" /> Odadaki Misafirler
                             </h3>
                             {!isReadOnly && (
                                 <button
                                     type="button"
                                     onClick={() => setIsAddGuestOpen(true)}
-                                    className="flex items-center gap-1 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                                    className={`${BTN_SECONDARY} h-8 px-3 text-xs`}
                                 >
-                                    <UserPlus size={14} />
+                                    <UserPlus size={13} strokeWidth={1.75} />
                                     Misafir Ekle
                                 </button>
                             )}
                         </div>
 
-                        <div className="space-y-3 flex-1">
+                        <div className="flex-1 space-y-3">
                             {allGuests.map((g, index) => (
-                                <div key={g.id || index} onDoubleClick={() => handleGuestDoubleClick(g)} className="group flex items-center justify-between p-3 border border-slate-200 rounded-xl hover:border-blue-400 hover:shadow-md hover:bg-blue-50/30 transition-all cursor-pointer bg-white relative overflow-hidden">
-                                    {g.is_main && <div className="absolute top-0 left-0 w-1 h-full bg-blue-500"></div>}
+                                <div
+                                    key={g.id || index}
+                                    onDoubleClick={() => handleGuestDoubleClick(g)}
+                                    className="group relative flex cursor-pointer items-center justify-between overflow-hidden rounded-xl border border-line bg-surface p-3.5 transition duration-150 motion-reduce:transition-none hover:border-line-strong hover:bg-canvas"
+                                >
+                                    {g.is_main && <span className="absolute inset-y-0 left-0 w-[3px] bg-ink" aria-hidden="true" />}
                                     <div className="flex items-center gap-3">
-                                        <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm ${g.is_main ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                                        <div className={`flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${g.is_main ? 'bg-ink text-paper-50' : 'border border-line bg-sunken text-ink-soft'}`}>
                                             {g.first_name ? g.first_name.charAt(0) : '?'}
                                         </div>
                                         <div>
-                                            <p className="text-sm font-bold text-slate-800">{g.first_name} {g.last_name}</p>
-                                            <div className="flex gap-2 text-[11px] font-semibold text-slate-400 mt-0.5">
-                                                <span>{g.tc_no || g.passport_no || 'Kimlik Belirtilmemiş'}</span>
-                                                <span>•</span>
-                                                <span className={g.is_main ? 'text-blue-600' : ''}>
+                                            <p className="text-sm font-medium text-ink">{g.first_name} {g.last_name}</p>
+                                            <div className="mt-0.5 flex items-center gap-2 font-mono text-xs text-ink-muted">
+                                                <span>{g.tc_no || g.passport_no || 'Kimlik belirtilmemiş'}</span>
+                                                <span aria-hidden="true">•</span>
+                                                <span className={g.is_main ? 'font-medium text-ink-soft' : ''}>
                                                     {g.is_main ? '1. Misafir (Ana)' : `${index + 1}. Misafir`}
                                                 </span>
                                             </div>
                                         </div>
                                     </div>
-                                    <button type="button" onClick={() => handleGuestDoubleClick(g)} className="text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded transition-colors cursor-pointer">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleGuestDoubleClick(g)}
+                                        className={`${BTN_GHOST} h-8 px-2.5 text-xs`}
+                                    >
                                         Düzenle
                                     </button>
                                 </div>
                             ))}
                         </div>
-                        
-                        <div className="mt-4 pt-4 border-t border-slate-100 text-center">
-                             <p className="text-[11px] font-medium text-slate-400">
+
+                        <div className="mt-4 border-t border-line pt-4 text-center">
+                            <p className="text-xs text-ink-faint">
                                 Kimlik bilgilerini görmek veya düzenlemek için karta çift tıklayın veya Düzenle butonuna basın.
-                             </p>
+                            </p>
                         </div>
                     </div>
 
                 </div>
             </div>
-            
+
             {isGuestCardOpen && selectedGuest && (
                 <GuestCardModal
                     isOpen={isGuestCardOpen}
@@ -340,7 +368,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                     guestData={selectedGuest}
                     isReadOnly={isReadOnly}
                 />
-            )} 
+            )}
 
             {isAddGuestOpen && (
                 <GuestCardModal
