@@ -3,6 +3,7 @@ Rooms ve RoomType API uç noktaları için rol tabanlı yetkilendirme (RBAC),
 Room Rack (BFF) ve CRUD operasyonlarını doğrulayan entegrasyon testleri.
 """
 
+from datetime import timedelta
 from django.utils import timezone
 from datetime import date
 from decimal import Decimal
@@ -149,8 +150,9 @@ class RoomsApiTestCase(APITestCase):
         Reservation.objects.create(
             guest=guest,
             room=self.room_101,
+            booked_room_type=self.room_101.room_type,
             check_in_date=today,
-            check_out_date=today,
+            check_out_date=today + timedelta(days=1),
             total_price=Decimal("100.00"),
             status=ReservationStatus.IN_HOUSE,
         )
