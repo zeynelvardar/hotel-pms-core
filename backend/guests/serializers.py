@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from .models import Guest, Gender
 from reservations.models import Reservation
-from validators import validate_tckn
+from .validators import validate_tckn
 from core.exceptions import GuestIdentityConflict
 
 class GuestReservationHistorySerializer(serializers.ModelSerializer):
