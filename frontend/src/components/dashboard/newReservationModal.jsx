@@ -2,7 +2,8 @@
  * Yeni Rezervasyon Oluşturma Modal Bileşeni (NewReservationModal)
  *
  * Sorumlulukları:
- * 1. Ana misafir ve refakatçi (ek misafir) profillerini toplama.
+ * 1. Ana misafir ve refakatçi (ek misafir) profillerini toplama (ad, kimlik, doğum tarihi,
+ *    cinsiyet, e-posta, telefon).
  * 2. TCKN (Mod10) ve Pasaport algoritmik doğrulamalarını anlık yönetme.
  * 3. Tarih aralığına göre backend'den dinamik boş oda listesini çekme.
  * 4. Otel iş kurallarını (işletme kuralları, min/max tarihler, max 4 pax kısıtı) denetleme.
@@ -10,6 +11,9 @@
  * 6. Fiziksel Oda seçimini RoomAssignmentModal aracılığıyla DRY prensibine uygun yapar.
  * 7. Repeat Guest: 409 guest_identity_conflict geldiğinde kullanıcıya sorar; Evet ile
  *    mevcut misafiri bağlar (guest.id) ve bir kez yeniden gönderir, Hayır ile TCKN alanına döner.
+ *
+ * Not: Formdaki misafir verisi (e-posta/telefon dahil) rezervasyona özel kaydedilir;
+ * ortak misafir profili güncellenmez.
  */
 
 // ============================================================================
@@ -48,7 +52,9 @@ const emptyGuest = () => ({
     identityType: 'tc',
     identityNumber: '',
     birthDate: '',
-    gender: 'U'
+    gender: 'U',
+    email: '',
+    phone: ''
 });
 
 const getIdentityStatus = (identityType, identityNumber) => {
@@ -90,6 +96,8 @@ const buildGuestPayload = (guest) => {
         passport_no: guest.identityType === 'passport' ? (identity || null) : null,
         birth_date: parseMaskedDateToISO(guest.birthDate) || null,
         gender: guest.gender,
+        email: guest.email?.trim() || null,
+        phone: guest.phone?.trim() || null,
     };
 };
 
@@ -126,7 +134,7 @@ const findConflictTarget = ({ mainGuest, extraGuests }, existing) => {
     return extraIndex === -1 ? MAIN_KEY : extraIndex;
 };
 
-// Mevcut misafiri satıra bağlar. Kimlik ve diğer alanlar kullanıcının girdiği gibi kalır.
+// Mevcut misafiri satıra bağlar. Kimlik, e-posta, telefon ve diğer alanlar kullanıcının girdiği gibi kalır.
 const linkGuestToExisting = (guest, existing) => ({
     ...guest,
     id: existing.id,
@@ -486,6 +494,14 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                     <label className={LABEL}>Doğum Tarihi</label>
                                     <input type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="GG.AA.YYYY" maxLength={10} className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
+                                <div className="md:col-span-1">
+                                    <label className={LABEL}>Telefon</label>
+                                    <input type="text" name="phone" value={mainGuest.phone} onChange={handleMainGuestChange} placeholder="Örn: 05xx xxx xx xx" className={`${FIELD_BASE} tabular-nums`} />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className={LABEL}>E-posta</label>
+                                    <input type="email" name="email" value={mainGuest.email} onChange={handleMainGuestChange} placeholder="Örn: ornek@email.com" className={FIELD_BASE} />
+                                </div>
                             </div>
                         </div>
 
@@ -539,6 +555,8 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div className="md:col-span-3"><input type="text" name="phone" value={eg.phone} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Telefon" className={`${FIELD_COMPACT} tabular-nums`} /></div>
+                                            <div className="md:col-span-3"><input type="email" name="email" value={eg.email} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="E-posta" className={FIELD_COMPACT} /></div>
                                         </div>
                                     ))}
                                 </div>

@@ -109,17 +109,34 @@ export const hotelService = {
     },
 
     // ==========================================
-    // 4. MİSAFİR KARTI UÇLARI (Tekil Profil)
+    // 4. MİSAFİR UÇLARI
     // ==========================================
 
+    // Ortak misafir PROFİLİNİ günceller (CRM / Misafirler sayfası). Rezervasyon içinden
+    // yapılan düzenlemelerde KULLANILMAMALIDIR; bunun yerine updateReservationGuest kullanılır.
     updateGuest: async (id, guestData) => {
         const response = await api.patch(`guests/${id}/`, guestData);
         return response.data;
     },
 
+    // Rezervasyona özel ANA misafir verisini günceller (ortak profile dokunmaz).
+    updateReservationMainGuest: async (reservationId, guestData) => {
+        const response = await api.patch(`reservations/${reservationId}/guest/`, guestData);
+        return response.data;
+    },
+
+    // Rezervasyona özel EK misafir verisini günceller (guestId = ortak profil id'si).
+    updateReservationAccompanyingGuest: async (reservationId, guestId, guestData) => {
+        const response = await api.patch(
+            `reservations/${reservationId}/accompanying-guests/${guestId}/`,
+            guestData
+        );
+        return response.data;
+    },
+
     getReservation: async (id, signal) => {
-    const { data } = await api.get(`/reservations/${id}/`, { signal });
-    return data;
+        const { data } = await api.get(`/reservations/${id}/`, { signal });
+        return data;
     },
 
     addAccompanyingGuest: async (reservationId, data) => {

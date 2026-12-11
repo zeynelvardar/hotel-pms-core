@@ -28,6 +28,8 @@ const FIELD_LABELS = {
     tc_no: 'TC Kimlik No',
     passport_no: 'Pasaport No',
     birth_date: 'Doğum Tarihi',
+    email: 'E-posta',
+    phone: 'Telefon',
     total_price: 'Toplam Tutar',
     status: 'Rezervasyon Statüsü',
 };
@@ -327,6 +329,8 @@ export const useReservationAction = () => {
 // 4. MİSAFİR KARTI HOOK'LARI
 // ==========================================
 
+// Ortak misafir PROFİLİNİ günceller (CRM / Misafirler sayfası). Rezervasyon içinden
+// açılan misafir kartında KULLANILMAMALIDIR: bkz. useUpdateReservationGuest.
 export const useUpdateGuest = (onSuccessCallBack) => {
     const queryClient = useQueryClient();
 
@@ -335,6 +339,30 @@ export const useUpdateGuest = (onSuccessCallBack) => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             toast.success('Misafir bilgileri güncellendi.');
+            if (onSuccessCallBack) onSuccessCallBack();
+        },
+        onError: (error) => {
+            // 409 kimlik çakışması ilgili arayüzde yönetilir; çift toast çıkmasını engeller.
+            if (isGuestIdentityConflict(error)) return;
+            toast.error(extractApiErrorMessage(error, 'Misafir bilgileri güncellenemedi.'));
+        },
+    });
+};
+
+// Rezervasyona özel misafir düzenleme: yalnızca ilgili rezervasyonun snapshot'ını değiştirir.
+// Değişken: { reservationId, guestId, isMain, data }
+export const useUpdateReservationGuest = (onSuccessCallBack) => {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ reservationId, guestId, isMain, data }) =>
+            isMain
+                ? hotelService.updateReservationMainGuest(reservationId, data)
+                : hotelService.updateReservationAccompanyingGuest(reservationId, guestId, data),
+        onSuccess: () => {
+            // ['dashboard'] ön eki liste, sayaçlar ve ['dashboard','reservation',id] detayını yeniler.
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            toast.success('Misafir bilgileri bu rezervasyon için güncellendi.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {

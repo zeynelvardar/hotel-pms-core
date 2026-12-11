@@ -1,11 +1,18 @@
 /**
  * GuestCardModal (Misafir Profili / KBS Kartı)
- * Ek misafir ekleme (create) ve profil düzenleme (edit) akışlarını yönetir.
+ * Ek misafir ekleme (create), rezervasyona özel düzenleme (reservation-edit) ve
+ * profil düzenleme (profile) akışlarını yönetir.
+ *
+ * Bağlamlar:
+ * - create: guestData yok. reservationId ile ek misafir eklenir.
+ * - reservation-edit: guestData + reservationId var. Değişiklik YALNIZCA bu rezervasyonun
+ *   snapshot'ına yazılır; ortak Guest profili ve diğer rezervasyonlar etkilenmez.
+ * - profile: guestData var, reservationId yok (CRM). Ortak profil güncellenir.
  *
  * Repeat Guest (409 guest_identity_conflict):
  * - Ekleme modu: Kullanıcıya Evet/Hayır sorulur. Evet, mevcut misafiri bağlar (guest.id)
  *   ve isteği bir kez daha gönderir. Hayır, kimlik alanına odaklanır.
- * - Düzenleme modu: Mevcut kayıt başka bir misafire bağlanamaz. Kullanıcı yalnızca
+ * - Düzenleme modları: Mevcut kayıt başka bir misafire bağlanamaz. Kullanıcı yalnızca
  *   kimlik numarasını düzeltebilir.
  */
 
@@ -13,7 +20,7 @@ import { useState, useEffect, useRef } from 'react';
 import { maskDateInput, parseMaskedDateToISO } from '../../utils/formatters';
 import { validateTCKN, validatePassport } from '../../utils/validators';
 import { isGuestIdentityConflict, getConflictGuest } from '../../utils/guestConflict';
-import { useAddAccompanyingGuest, useUpdateGuest } from '../../hooks/useHotelData';
+import { useAddAccompanyingGuest, useUpdateGuest, useUpdateReservationGuest } from '../../hooks/useHotelData';
 import { X, Save, User, Mail, Phone, Hash, CalendarDays, CheckCircle2, XCircle, Loader2, ShieldCheck, Info, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -69,8 +76,12 @@ const warnLinkedLock = () =>
         duration: 4000,
     });
 
-const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId }) => {
+const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId, isMain = false }) => {
     const isCreateMode = !guestData;
+    // Rezervasyon içinden açılan düzenleme: yalnızca bu rezervasyonun snapshot'ı değişir.
+    const isReservationEdit = !isCreateMode && Boolean(reservationId);
+    // Kapalı rezervasyonlarda backend kimlik değişimini reddeder; alanlar baştan kilitlenir.
+    const identityLocked = isReservationEdit && Boolean(isReadOnly);
 
     const [formData, setFormData] = useState(() => {
         return isCreateMode ? EMPTY_GUEST_FORM : null;
@@ -84,8 +95,14 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
 
     const identityRef = useRef(null);
 
+    // Ortak profil güncelleme (yalnızca CRM / profil bağlamı)
     const updateGuestMutation = useUpdateGuest(() => {
         setIsEditing(false);
+    });
+
+    // Rezervasyona özel güncelleme: başarıda kart kapanır (kimlik değişirse misafir id'si de değişebilir).
+    const updateReservationGuestMutation = useUpdateReservationGuest(() => {
+        onClose();
     });
 
     const addGuestMutation = useAddAccompanyingGuest(() => {
@@ -136,6 +153,11 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
 
         if (isCreateMode) {
             addGuestMutation.mutate({ reservationId, data: payload }, { onError });
+        } else if (isReservationEdit) {
+            updateReservationGuestMutation.mutate(
+                { reservationId, guestId: data.id, isMain, data: payload },
+                { onError }
+            );
         } else {
             updateGuestMutation.mutate({ id: data.id, data: payload }, { onError });
         }
@@ -218,7 +240,11 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
         submitGuest(formData, isCreateMode ? linkedGuestId : null, 1);
     };
 
-    const isPending = isCreateMode ? addGuestMutation.isPending : updateGuestMutation.isPending;
+    const isPending = isCreateMode
+        ? addGuestMutation.isPending
+        : isReservationEdit
+            ? updateReservationGuestMutation.isPending
+            : updateGuestMutation.isPending;
 
     // Kimlik alanı durum sınıfları (hata: bad; geçerli: ok; nötr: control)
     const identityStateClass =
@@ -250,7 +276,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
                             {!isCreateMode && (
                                 <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
                                     <ShieldCheck size={12} strokeWidth={1.75} className="text-ink-soft" />
-                                    Misafir Profili (ID: <span className="font-mono tabular-nums">{formData.id}</span>)
+                                    {isReservationEdit ? 'Rezervasyona Özel Misafir Verisi' : 'Misafir Profili'} (ID: <span className="font-mono tabular-nums">{formData.id}</span>)
                                 </p>
                             )}
                         </div>
@@ -271,7 +297,20 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
                         <div className="mb-6 flex items-start gap-2 rounded-lg border border-line bg-canvas p-3">
                             <Info size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-muted" />
                             <p className="text-xs leading-relaxed text-ink-soft">
-                                Bu kayıt <b className="font-medium text-ink">geçmiş/kapalı bir rezervasyona</b> ait olduğu için koruma altındadır. Ancak bu misafir profilindeki bir hatayı düzeltmek isterseniz <button type="button" onClick={() => setIsEditing(true)} className="font-medium text-ink underline underline-offset-2 cursor-pointer">düzenleme modunu açabilirsiniz</button>.
+                                {isReservationEdit ? (
+                                    <>Bu kayıt <b className="font-medium text-ink">geçmiş/kapalı bir rezervasyona</b> ait olduğu için koruma altındadır. Ad ve iletişim bilgilerindeki bir hatayı <b className="font-medium text-ink">yalnızca bu rezervasyon için</b> düzeltmek isterseniz <button type="button" onClick={() => setIsEditing(true)} className="font-medium text-ink underline underline-offset-2 cursor-pointer">düzenleme modunu açabilirsiniz</button>. Kimlik numarası değiştirilemez.</>
+                                ) : (
+                                    <>Bu kayıt <b className="font-medium text-ink">geçmiş/kapalı bir rezervasyona</b> ait olduğu için koruma altındadır. Ancak bu misafir profilindeki bir hatayı düzeltmek isterseniz <button type="button" onClick={() => setIsEditing(true)} className="font-medium text-ink underline underline-offset-2 cursor-pointer">düzenleme modunu açabilirsiniz</button>.</>
+                                )}
+                            </p>
+                        </div>
+                    )}
+
+                    {isReservationEdit && isEditing && (
+                        <div className="mb-6 flex items-start gap-2 rounded-lg border border-info-line bg-info-bg p-3">
+                            <Info size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-info-fg" />
+                            <p className="text-xs leading-relaxed text-info-fg">
+                                Yaptığınız değişiklikler <b className="font-semibold">yalnızca bu rezervasyonu</b> etkiler. Misafirin ortak profili ve diğer rezervasyonları değişmez.
                             </p>
                         </div>
                     )}
@@ -315,7 +354,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
                                 onClick={() => setIsEditing(true)}
                                 className={BTN_SECONDARY}
                             >
-                                Profili Düzenle
+                                {isReservationEdit ? 'Bilgileri Düzenle' : 'Profili Düzenle'}
                             </button>
                         )}
                     </div>
@@ -343,7 +382,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                             <div>
                                 <label className={LABEL}>Kimlik Türü</label>
-                                <select name="identityType" value={formData.identityType} onChange={handleChange} disabled={!isEditing} className={FIELD_BASE}>
+                                <select name="identityType" value={formData.identityType} onChange={handleChange} disabled={!isEditing || identityLocked} className={FIELD_BASE}>
                                     <option value="tc">TC Kimlik No</option>
                                     <option value="passport">Pasaport No</option>
                                 </select>
@@ -358,7 +397,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
                                         name="identityNumber"
                                         value={formData.identityNumber}
                                         onChange={handleChange}
-                                        disabled={!isEditing}
+                                        disabled={!isEditing || identityLocked}
                                         maxLength={formData.identityType === 'tc' ? 11 : 15}
                                         className={`${FIELD_BASE} pr-9 tabular-nums ${identityStateClass}`}
                                     />
@@ -408,7 +447,7 @@ const GuestCardModal = ({ isOpen, onClose, guestData, isReadOnly, reservationId 
                                 className={BTN_PRIMARY}
                             >
                                 {isPending ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> : <Save size={15} strokeWidth={1.75} />}
-                                {isCreateMode ? 'Misafiri Ekle' : 'Profili Kaydet'}
+                                {isCreateMode ? 'Misafiri Ekle' : isReservationEdit ? 'Bu Rezervasyon İçin Kaydet' : 'Profili Kaydet'}
                             </button>
                         </>
                     ) : (

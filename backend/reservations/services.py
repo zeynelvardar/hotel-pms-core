@@ -11,25 +11,40 @@ Ne Yapar?
 3. Doluluk Oranı Tahmini (OccupancyForecastService):
    - Seçilen tarih aralığı ve oda tipine göre günlük aktif kapasiteyi, dolu oda sayısını ve
      doluluk yüzdesini hesaplar.
+4. Ek Misafir Yönetimi (ReservationGuestService):
+   - Rezervasyona ek misafir ekler; her ek misafir kendi rezervasyona özel snapshot'ını taşır.
+5. Rezervasyona Özel Misafir Verisi (ReservationGuestSnapshotService):
+   - Ana ve ek misafirlerin snapshot'larını oluşturur / günceller. Ortak Guest profiline
+     ASLA yazmaz; yalnızca kimlik değişiminde yeni/mevcut profili çözümler.
 
 Neyi Çözer?
 - HTTP katmanı olan 'views.py' dosyasının iş kurallarıyla şişmesini önler (SRP - Tek Sorumluluk).
 - Eşzamanlı işlemlerde (Race Condition) iki resepsiyonistin aynı kaydı bozmasını satır bazlı
   veritabanı kilidi (select_for_update) ve atomik işlemlerle (transaction.atomic) engeller.
-- Doluluk tahmininde her gün için ayrı SQL sorgusu atmak (N+1 problemi) yerine, veritabanına
+- Doluluk tahminində her gün için ayrı SQL sorgusu atmak (N+1 problemi) yerine, veritabanına
   yalnızca 2 sorgu atıp kalan hesaplamayı RAM üzerinde O(N) hızında tamamlar.
+- Bir rezervasyondaki misafir düzenlemesinin aynı misafirin diğer rezervasyonlarına sızmasını önler.
 """
 
 from datetime import timedelta
+from typing import Any, Mapping, Optional
 
 from django.db import transaction
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from rest_framework.exceptions import ValidationError, NotFound
 
 from rooms.models import RoomStatus, Room
-from .models import Reservation, ReservationStatus, HotelSettings
+from guests.models import Guest
+from .models import (
+    Reservation,
+    ReservationAccompanyingGuest,
+    ReservationStatus,
+    HotelSettings,
+)
 from guests.services import GuestService
+from .guest_snapshot import apply_edit, build_snapshot, merged_view
 from .selectors import ReservationDashboardSelector
 
 # ==============================================================================
@@ -87,7 +102,7 @@ class ReservationActionService:
 
             if room.status in invalid_statuses_for_checkin or room.status != RoomStatus.VC:
                 raise ValueError(
-                    f"Oda ({room.number}) şu an check-in için uygun değil. "
+                    f"Oda ({room.room_number}) şu an check-in için uygun değil. "
                     f"Mevcut Oda Durumu: {room.status}. "
                     f"Yalnızca Boş-Temiz (VC) odalara check-in yapılabilir!"
                 )
@@ -264,7 +279,7 @@ class OccupancyForecastService:
         return result_list
 
 # ==============================================================================
-# 4. REZERVASYON EK MİSAFİR YÖNETİM SERİSİ (YENİ)
+# 4. REZERVASYON EK MİSAFİR YÖNETİM SERİSİ
 # ==============================================================================
 class ReservationGuestService:
     """
@@ -280,9 +295,10 @@ class ReservationGuestService:
         1. Veritabanına dokunmayan girdi kontrolünü kilitten önce yapar.
         2. Rezervasyonu row-level kilitler (select_for_update).
         3. Kapalı statü ve varlık kontrollerini yapar.
-        4. Ortak GuestService upsert mantığıyla misafiri oluşturur / günceller.
+        4. Ortak GuestService mantığıyla profili çözer (mevcut profili ASLA güncellemez).
         5. Ana misafir ve mükerrer ek misafir çakışmalarını engeller.
-        6. Güncel rezervasyon nesnesini ilişkileriyle birlikte taze olarak döner.
+        6. Bağlantıyı REZERVASYONA ÖZEL snapshot ile oluşturur.
+        7. Güncel rezervasyon nesnesini ilişkileriyle birlikte taze olarak döner.
         """
         # 1. Girdi Kontrolü (DB'ye dokunmaz, kilidi boşuna almamak için en başta)
         if not guest_data:
@@ -304,23 +320,200 @@ class ReservationGuestService:
                 "İptal edilmiş, çıkış yapılmış veya no-show statüsündeki rezervasyonlara ek misafir eklenemez."
             )
 
-        # 4. Misafiri Ortak Upsert Servisi ile İşle (is_main_guest=False)
+        # 4. Misafiri Ortak Servis ile Çöz (is_main_guest=False)
         guest = GuestService.resolve_guest(guest_data)
 
         # 5. İş Kuralı Validasyonları
         # NOT: Aşağıdaki kontrollerden biri hata fırlatırsa @transaction.atomic sayesinde
-        # 4. adımdaki upsert (profil güncellemesi) de geri alınır.
+        # 4. adımda oluşan yeni profil de geri alınır.
         # Kural A: Ana misafir, ek misafir olarak eklenemez.
         if guest.id == reservation.guest_id:
             raise ValidationError("Ana misafir, ek misafir listesine eklenemez.")
 
         # Kural B: Mükerrer ek misafir kontrolü (Zaten listede var mı?)
-        if reservation.accompanying_guests.filter(pk=guest.pk).exists():
+        if ReservationAccompanyingGuest.objects.filter(reservation=reservation, guest=guest).exists():
             raise ValidationError(f"Bu misafir ({guest}) zaten bu rezervasyonun ek misafir listesinde kayıtlı.")
 
-        # 6. İlişkiyi Kur
-        reservation.accompanying_guests.add(guest)
+        # 6. İlişkiyi Rezervasyona Özel Snapshot ile Kur
+        ReservationAccompanyingGuest.objects.create(
+            reservation=reservation,
+            guest=guest,
+            snapshot=build_snapshot(guest, guest_data),
+        )
 
-        # 7. Bayat Veri Koruması: .add() sonrası önbellekte kalan eski M2M listesini
-        # engellemek için kaydı, Dashboard serializer'ının beklediği ortak sorguyla taze çekip dönüyoruz.
+        # 7. Bayat Veri Koruması: Kaydı, Dashboard serializer'ının beklediği ortak sorguyla taze çekip dönüyoruz.
         return ReservationDashboardSelector.get_base_queryset().get(pk=reservation_id)
+
+
+# ==============================================================================
+# 5. REZERVASYONA ÖZEL MİSAFİR VERİSİ (SNAPSHOT) SERVİSİ
+# ==============================================================================
+class ReservationGuestSnapshotService:
+    """
+    Rezervasyon içinden yapılan misafir düzenlemelerini yönetir.
+
+    Temel ilke: Ortak Guest profili (repeat guest kaydı) bu servis tarafından ASLA güncellenmez.
+    - Kimlik (TCKN/pasaport) aynı kalıyorsa: yalnızca bu rezervasyonun snapshot'ı değişir.
+    - Kimlik değişiyorsa: GuestService.resolve_guest ile mevcut profil bulunur veya yeni profil
+      açılır (isim uyuşmazlığında 409 GuestIdentityConflict), bağlantı o profile taşınır.
+    """
+
+    # ---------- Yardımcılar ----------
+
+    @staticmethod
+    def _identity_changed(guest: Guest, data: Mapping[str, Any]) -> bool:
+        tc_no = GuestService.normalize_identifier(data.get("tc_no"))
+        passport_no = GuestService.normalize_identifier(data.get("passport_no"))
+        if tc_no:
+            return tc_no != (guest.tc_no or None)
+        if passport_no:
+            return passport_no != (guest.passport_no or None)
+        return False
+
+    @classmethod
+    def _resolve_edit(
+        cls,
+        current_guest: Guest,
+        current_snapshot: Optional[Mapping[str, Any]],
+        data: Mapping[str, Any],
+        is_closed: bool,
+    ) -> tuple[Guest, dict]:
+        """(bağlanacak profil, yeni snapshot) döner."""
+        clean_data = {key: value for key, value in data.items() if key != "id"}
+
+        if cls._identity_changed(current_guest, clean_data):
+            if is_closed:
+                raise ValidationError(
+                    "Kapalı rezervasyonlarda misafir kimliği değiştirilemez; yalnızca ad ve iletişim bilgileri düzeltilebilir."
+                )
+            new_guest = GuestService.resolve_guest(clean_data)
+            return new_guest, build_snapshot(new_guest, clean_data)
+
+        base = merged_view(current_guest, current_snapshot)
+        base.pop("id", None)
+        return current_guest, apply_edit(base, clean_data)
+
+    @staticmethod
+    def _fresh(reservation_id: int) -> Reservation:
+        return ReservationDashboardSelector.get_base_queryset().get(pk=reservation_id)
+
+    @staticmethod
+    def _lock_reservation(reservation_id: int) -> Reservation:
+        reservation = (
+            Reservation.objects.select_for_update(of=("self",))
+            .select_related("guest")
+            .filter(pk=reservation_id)
+            .first()
+        )
+        if not reservation:
+            raise NotFound("Rezervasyon bulunamadı.")
+        return reservation
+
+    # ---------- Oluşturma / toplu yazım (serializer tarafından kullanılır) ----------
+
+    @staticmethod
+    def build_main_snapshot(guest: Guest, data: Mapping[str, Any]) -> dict:
+        return build_snapshot(guest, data)
+
+    @staticmethod
+    def replace_accompanying(
+        reservation: Reservation, resolved: list[tuple[Guest, Mapping[str, Any]]]
+    ) -> None:
+        """
+        Ek misafir listesini verilen listeyle eşitler (eski .set() davranışı):
+        - Listede olmayan bağlantılar silinir.
+        - Mevcut bağlantıların snapshot'ı korunur, gelen dolu değerlerle güncellenir.
+        - Yeni misafirler kendi snapshot'ıyla eklenir.
+        """
+        existing = {
+            link.guest_id: link
+            for link in ReservationAccompanyingGuest.objects.filter(reservation=reservation)
+        }
+        wanted_ids = {guest.id for guest, _ in resolved}
+
+        stale_ids = [guest_id for guest_id in existing if guest_id not in wanted_ids]
+        if stale_ids:
+            ReservationAccompanyingGuest.objects.filter(
+                reservation=reservation, guest_id__in=stale_ids
+            ).delete()
+
+        new_links = []
+        for guest, data in resolved:
+            link = existing.get(guest.id)
+            if link:
+                link.snapshot = build_snapshot(guest, data, base=link.snapshot or None)
+                link.save(update_fields=["snapshot"])
+            else:
+                new_links.append(
+                    ReservationAccompanyingGuest(
+                        reservation=reservation, guest=guest, snapshot=build_snapshot(guest, data)
+                    )
+                )
+        if new_links:
+            ReservationAccompanyingGuest.objects.bulk_create(new_links)
+
+    # ---------- Misafir kartından düzenleme ----------
+
+    @classmethod
+    @transaction.atomic
+    def update_main_guest(cls, reservation_id: int, guest_data: Mapping[str, Any]) -> Reservation:
+        """PATCH /reservations/{id}/guest/ : yalnızca bu rezervasyonun ana misafir verisi."""
+        if not guest_data:
+            raise ValidationError("Misafir bilgileri boş olamaz.")
+
+        reservation = cls._lock_reservation(reservation_id)
+        is_closed = reservation.status in Reservation.CLOSED_STATUSES
+
+        new_guest, snapshot = cls._resolve_edit(
+            reservation.guest, reservation.guest_snapshot, guest_data, is_closed
+        )
+
+        if new_guest.id != reservation.guest_id:
+            if ReservationAccompanyingGuest.objects.filter(
+                reservation=reservation, guest=new_guest
+            ).exists():
+                raise ValidationError("Bu misafir zaten bu rezervasyonun ek misafir listesinde kayıtlı.")
+
+        # Reservation.save() / full_clean() konaklama kurallarını (tarih, oda) tekrar çalıştırır;
+        # burada konaklama verisi değişmediği için doğrudan UPDATE kullanılır.
+        Reservation.objects.filter(pk=reservation.pk).update(
+            guest=new_guest, guest_snapshot=snapshot, updated_at=timezone.now()
+        )
+        return cls._fresh(reservation_id)
+
+    @classmethod
+    @transaction.atomic
+    def update_accompanying_guest(
+        cls, reservation_id: int, guest_id: int, guest_data: Mapping[str, Any]
+    ) -> Reservation:
+        """PATCH /reservations/{id}/accompanying-guests/{guest_id}/ : yalnızca bu bağlantının snapshot'ı."""
+        if not guest_data:
+            raise ValidationError("Misafir bilgileri boş olamaz.")
+
+        reservation = cls._lock_reservation(reservation_id)
+        is_closed = reservation.status in Reservation.CLOSED_STATUSES
+
+        link = (
+            ReservationAccompanyingGuest.objects.select_for_update(of=("self",))
+            .select_related("guest")
+            .filter(reservation=reservation, guest_id=guest_id)
+            .first()
+        )
+        if not link:
+            raise NotFound("Bu rezervasyonda belirtilen ek misafir bulunamadı.")
+
+        new_guest, snapshot = cls._resolve_edit(link.guest, link.snapshot, guest_data, is_closed)
+
+        if new_guest.id != link.guest_id:
+            if new_guest.id == reservation.guest_id:
+                raise ValidationError("Ana misafir, ek misafir listesine eklenemez.")
+            if ReservationAccompanyingGuest.objects.filter(
+                reservation=reservation, guest=new_guest
+            ).exists():
+                raise ValidationError("Bu misafir zaten bu rezervasyonun ek misafir listesinde kayıtlı.")
+            link.guest = new_guest
+
+        link.snapshot = snapshot
+        link.save(update_fields=["guest", "snapshot"])
+        Reservation.objects.filter(pk=reservation.pk).update(updated_at=timezone.now())
+        return cls._fresh(reservation_id)

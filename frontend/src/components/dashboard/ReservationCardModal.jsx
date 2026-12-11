@@ -2,6 +2,8 @@
 - ReservationCardModal (Stay Card)
 - Rezervasyonun kontrat (tarih, acenta, fiyat, not, ODA BLOKAJI) detaylarını yönetir.
 - Odadaki misafirleri listeler ve çift tıklamayla GuestCardModal'ı tetikler.
+- Misafir kartı bu rezervasyon bağlamında açılır: yapılan düzenleme yalnızca bu rezervasyona
+- özel (snapshot) kaydedilir; ortak misafir profili ve diğer rezervasyonlar etkilenmez.
  */
 
 import { useState, useEffect, useMemo } from 'react';
@@ -50,6 +52,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // ==========================================
     // 3. TÜRETİLMİŞ DURUMLAR
     // ==========================================
+    // guest.id her zaman ortak profil kaydının id'sidir; ana ve ek misafirler arasında benzersizdir.
     const allGuests = useMemo(() => {
         if (!currentData) return [];
         return [
@@ -350,7 +353,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
 
                         <div className="mt-4 border-t border-line pt-4 text-center">
                             <p className="text-xs text-ink-faint">
-                                Kimlik bilgilerini görmek veya düzenlemek için karta çift tıklayın veya Düzenle butonuna basın.
+                                Kimlik bilgilerini görmek veya düzenlemek için karta çift tıklayın veya Düzenle butonuna basın. Yapılan değişiklikler yalnızca bu rezervasyonu etkiler.
                             </p>
                         </div>
                     </div>
@@ -358,6 +361,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                 </div>
             </div>
 
+            {/* Rezervasyon bağlamında misafir düzenleme: yalnızca bu rezervasyonun snapshot'ı değişir. */}
             {isGuestCardOpen && selectedGuest && (
                 <GuestCardModal
                     isOpen={isGuestCardOpen}
@@ -366,6 +370,8 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
                         setSelectedGuestId(null);
                     }}
                     guestData={selectedGuest}
+                    reservationId={currentData.id}
+                    isMain={selectedGuest.is_main}
                     isReadOnly={isReadOnly}
                 />
             )}

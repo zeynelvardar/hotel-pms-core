@@ -3,6 +3,10 @@ MİMARİ NOTU:
 - Bu model Reservation tablosunu temsil eder.
 - Performans için Meta.indexes altında bileşik indeksler ((status, check_in_date) vb.) tanımlanmıştır.
 - PostgreSQL tarafında overbooking koruması ExclusionConstraint ile güvenceye alınmıştır.
+- MİSAFİR SNAPSHOT MİMARİSİ: Ortak Guest kaydı (repeat guest profili) kimlik kaydıdır.
+  Rezervasyona özel misafir verisi Reservation.guest_snapshot (ana misafir) ve
+  ReservationAccompanyingGuest.snapshot (ek misafirler) alanlarında tutulur. Böylece bir
+  rezervasyondaki değişiklik aynı misafirin diğer rezervasyonlarını etkilemez.
 """
 
 from datetime import date, timedelta
@@ -58,8 +62,18 @@ class Reservation(models.Model):
     guest = models.ForeignKey(
         Guest, on_delete=models.PROTECT, related_name="reservations", verbose_name="Ana Misafir"
     )
+    # Ana misafirin REZERVASYONA ÖZEL verisi (ad, iletişim vb.). Ortak Guest profilinden bağımsızdır.
+    # Anahtarlar: bkz. reservations/guest_snapshot.py (SNAPSHOT_FIELDS)
+    guest_snapshot = models.JSONField(
+        default=dict, blank=True, verbose_name="Ana Misafir Snapshot (Rezervasyona Özel)"
+    )
+    # Ek misafirler through modeli üzerinden bağlanır; her bağlantı kendi snapshot'ını taşır.
     accompanying_guests = models.ManyToManyField(
-        Guest, blank=True, related_name="accompanying_reservations", verbose_name="Ek Misafirler"
+        Guest,
+        through="ReservationAccompanyingGuest",
+        blank=True,
+        related_name="accompanying_reservations",
+        verbose_name="Ek Misafirler",
     )
 
     # --- ODA VE BLOKAJ (FLOATING REZERVASYON MİMARİSİ) ---
@@ -289,6 +303,38 @@ class Reservation(models.Model):
                 Room.objects.select_for_update().get(pk=self.room_id)
             self.full_clean()
             super().save(*args, **kwargs)
+
+
+class ReservationAccompanyingGuest(models.Model):
+    """
+    Rezervasyon - ek misafir bağlantısı (through modeli).
+    'guest' ortak profil kaydını işaret eder; 'snapshot' ise bu rezervasyona özel
+    misafir verisidir. Profil değişse bile geçmiş rezervasyonların verisi sabit kalır.
+
+    db_table: Önceki otomatik M2M tablosunun adıdır. Migration 0009 tabloyu yeniden
+    oluşturmadan (veri kaybı olmadan) bu modele devreder.
+    """
+
+    reservation = models.ForeignKey(
+        Reservation, on_delete=models.CASCADE, related_name="accompanying_links"
+    )
+    guest = models.ForeignKey(
+        Guest, on_delete=models.PROTECT, related_name="accompanying_links"
+    )
+    snapshot = models.JSONField(default=dict, blank=True, verbose_name="Ek Misafir Snapshot")
+
+    class Meta:
+        db_table = "reservations_reservation_accompanying_guests"
+        verbose_name = "Rezervasyon Ek Misafiri"
+        verbose_name_plural = "Rezervasyon Ek Misafirleri"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["reservation", "guest"], name="uniq_reservation_accompanying_guest"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Res #{self.reservation_id} -> Ek Misafir ID: {self.guest_id}"
 
 
 class HotelSettings(models.Model):

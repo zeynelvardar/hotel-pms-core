@@ -12,18 +12,25 @@ Neyi Çözer?
   eksik sonuç üretmesini ve N+1 sorgu problemini tamamen ortadan kaldırır.
 - Aynı tarihteki yoğun kayıtlarda PostgreSQL OFFSET/LIMIT kaymasıyla oluşan tekrar/kayıp
   satır sorununu deterministik 'id' ikincil anahtarıyla engeller.
+- Misafir araması hem ortak profil hem rezervasyona özel snapshot alanlarında yapılır.
 """
 
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Mapping, Optional
 
-from django.db.models import CharField, Count, Q, QuerySet, TextChoices
+from django.db.models import CharField, Count, Prefetch, Q, QuerySet, TextChoices
 from django.db.models.functions import Cast # bir veri tipini başka tipe dönüştürmeye yarayan DRF methodu.
 from django.utils.dateparse import parse_date
 
 from rooms.models import RoomStatus
-from .models import HotelSettings, Reservation, ReservationAgency, ReservationStatus
+from .models import (
+    HotelSettings,
+    Reservation,
+    ReservationAccompanyingGuest,
+    ReservationAgency,
+    ReservationStatus,
+)
 
 
 class DashboardTab(StrEnum):
@@ -192,13 +199,19 @@ class ReservationDashboardSelector:
         """
         N+1 Korumalı temel sorgu:
         100 satırlık sayfalarda dahi tüm ilişkili nesneler tek JOIN ve tek prefetch ile çekilir.
+        Ek misafirler snapshot taşıyan bağlantı kayıtları (accompanying_links) üzerinden gelir.
         """
         return Reservation.objects.select_related(
             "guest",
             "room",
             "room__room_type",
             "booked_room_type",
-        ).prefetch_related("accompanying_guests")
+        ).prefetch_related(
+            Prefetch(
+                "accompanying_links",
+                queryset=ReservationAccompanyingGuest.objects.select_related("guest").order_by("id"),
+            )
+        )
 
     @classmethod
     def _resolve_tab(cls, raw_tab: Optional[str]) -> DashboardTab:
@@ -218,6 +231,7 @@ class ReservationDashboardSelector:
         filters: Mapping[str, str] # gelen ham filtre verisi
     ) -> QuerySet[Reservation]:
         # 1. MİSAFİR (Çoklu kelime destekli AND zinciri: Ad + Soyad + TC + Pasaport)
+        # Ekranda snapshot değeri görüldüğü için hem profil hem rezervasyon snapshot'ı aranır.
         guest_query = (filters.get("guest") or "").strip()
         if guest_query:
             for token in guest_query.split():
@@ -226,6 +240,10 @@ class ReservationDashboardSelector:
                     | Q(guest__last_name__icontains=token)
                     | Q(guest__tc_no__icontains=token)
                     | Q(guest__passport_no__icontains=token)
+                    | Q(guest_snapshot__first_name__icontains=token)
+                    | Q(guest_snapshot__last_name__icontains=token)
+                    | Q(guest_snapshot__tc_no__icontains=token)
+                    | Q(guest_snapshot__passport_no__icontains=token)
                 )
 
         # 2. ODA NUMARASI

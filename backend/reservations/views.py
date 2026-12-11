@@ -14,13 +14,17 @@ katmanları arasında ince bir HTTP köprüsü görevi görür:
 
 - Durum Değişiklikleri (POST / RPC Aksiyonları)
   - Check-in, Check-out, İptal ve Gün Sonu (Night Audit) operasyonlarını yönetir.
+
+- Rezervasyona Özel Misafir Düzenleme (PATCH)
+  - 'guest/' ve 'accompanying-guests/{guest_id}/' uçları yalnızca bu rezervasyonun
+    snapshot verisini değiştirir; ortak Guest profiline ASLA yazmaz.
 """
 
 import calendar
 from typing import Optional
 
 from django.core.exceptions import ValidationError
-from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.exceptions import APIException, ValidationError as DRFValidationError
 
 from django.db.models import QuerySet
 from rest_framework import status, viewsets
@@ -30,12 +34,21 @@ from rest_framework.response import Response
 
 from accounts.permissions import IsReceptionOrAdmin
 from core.pagination import StandardResultsSetPagination
-from core.exceptions import GuestIdentityConflict
 
 from .models import HotelSettings, Reservation, ReservationAgency, ReservationStatus
 from .selectors import DashboardCountSelector, ReservationDashboardSelector
-from .serializers import DashboardReservationSerializer, ReservationCreateUpdateSerializer
-from .services import NightAuditService, OccupancyForecastService, ReservationActionService, ReservationGuestService
+from .serializers import (
+    DashboardReservationSerializer,
+    ReservationCreateUpdateSerializer,
+    ReservationGuestEditSerializer,
+)
+from .services import (
+    NightAuditService,
+    OccupancyForecastService,
+    ReservationActionService,
+    ReservationGuestService,
+    ReservationGuestSnapshotService,
+)
 from guests.serializers import GuestSummarySerializer
 
 class ReservationViewSet(viewsets.ModelViewSet):
@@ -146,8 +159,8 @@ class ReservationViewSet(viewsets.ModelViewSet):
             )
         except DRFValidationError:
             raise
-        
-        except Exception as e:
+
+        except Exception:
             return Response({"error": "Gün sonu işlemi sırasında beklenmeyen bir hata oluştu."}, status=500)
 
     def _execute_service_action(
@@ -184,7 +197,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="accompanying-guests", url_name="accompanying-guests")
     def add_accompanying_guest(self, request: Request, pk: Optional[str] = None) -> Response:
         """
-        Rezervsayona yeni ek misafir ekler.
+        Rezervasyona yeni ek misafir ekler.
         POST /api/reservations/{id}/accompanying-guests/
         """
         # 1. Gelen veriyi GuestSummarySerializer ile TCKN/Passport kurallarına göre doğrula
@@ -204,9 +217,62 @@ class ReservationViewSet(viewsets.ModelViewSet):
         except ValidationError as exc:
             error_data = exc.message_dict if hasattr(exc, "message_dict") else {"detail": list(exc)}
             return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
-        except GuestIdentityConflict:
-            raise        
-        except DRFValidationError:
+        except APIException:
+            # GuestIdentityConflict (409), DRF ValidationError (400), NotFound (404) olduğu gibi iletilir.
             raise
         except Exception as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    # ==========================================================
+    # --- PATCH: REZERVASYONA ÖZEL MİSAFİR DÜZENLEME (SNAPSHOT) ---
+    # ==========================================================
+
+    @action(detail=True, methods=["patch"], url_path="guest", url_name="guest")
+    def update_main_guest(self, request: Request, pk: Optional[str] = None) -> Response:
+        """
+        Ana misafirin YALNIZCA bu rezervasyona özel verisini günceller.
+        PATCH /api/reservations/{id}/guest/
+        Ortak Guest profili ve diğer rezervasyonlar etkilenmez. Kimlik (TCKN/pasaport)
+        değişirse farklı bir profil çözülür; isim uyuşmazlığında 409 döner.
+        """
+        serializer = ReservationGuestEditSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            reservation = ReservationGuestSnapshotService.update_main_guest(
+                reservation_id=pk, guest_data=serializer.validated_data
+            )
+        except ValidationError as exc:
+            error_data = exc.message_dict if hasattr(exc, "message_dict") else {"detail": list(exc)}
+            return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(DashboardReservationSerializer(reservation).data, status=status.HTTP_200_OK)
+
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path=r"accompanying-guests/(?P<guest_id>\d+)",
+        url_name="accompanying-guest-detail",
+    )
+    def update_accompanying_guest(
+        self, request: Request, pk: Optional[str] = None, guest_id: Optional[str] = None
+    ) -> Response:
+        """
+        Bir ek misafirin YALNIZCA bu rezervasyona özel verisini günceller.
+        PATCH /api/reservations/{id}/accompanying-guests/{guest_id}/
+        guest_id, ortak profilin id'sidir (okuma çıktısındaki guest.id ile aynı).
+        """
+        serializer = ReservationGuestEditSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            reservation = ReservationGuestSnapshotService.update_accompanying_guest(
+                reservation_id=pk,
+                guest_id=int(guest_id),
+                guest_data=serializer.validated_data,
+            )
+        except ValidationError as exc:
+            error_data = exc.message_dict if hasattr(exc, "message_dict") else {"detail": list(exc)}
+            return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(DashboardReservationSerializer(reservation).data, status=status.HTTP_200_OK)
