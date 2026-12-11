@@ -321,7 +321,7 @@ class ReservationGuestService:
             )
 
         # 4. Misafiri Ortak Servis ile Çöz (is_main_guest=False)
-        guest = GuestService.resolve_guest(guest_data)
+        guest, _ = GuestService.resolve_guest(guest_data)
 
         # 5. İş Kuralı Validasyonları
         # NOT: Aşağıdaki kontrollerden biri hata fırlatırsa @transaction.atomic sayesinde
@@ -386,7 +386,7 @@ class ReservationGuestSnapshotService:
                 raise ValidationError(
                     "Kapalı rezervasyonlarda misafir kimliği değiştirilemez; yalnızca ad ve iletişim bilgileri düzeltilebilir."
                 )
-            new_guest = GuestService.resolve_guest(clean_data)
+            new_guest, _ = GuestService.resolve_guest(clean_data)
             return new_guest, build_snapshot(new_guest, clean_data)
 
         base = merged_view(current_guest, current_snapshot)

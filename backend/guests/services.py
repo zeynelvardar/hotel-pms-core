@@ -74,7 +74,7 @@ class GuestService:
 
     @classmethod
     @transaction.atomic
-    def resolve_guest(cls, guest_data: Dict[str, Any]) -> Guest:
+    def resolve_guest(cls, guest_data: Dict[str, Any]) -> tuple[Guest, bool]:
         """
         Misafiri çözer (mevcut kaydı asla güncellemez):
         - id varsa ve kimlik (TCKN/pasaport) uyuşuyorsa kaydı döndürür.
@@ -97,18 +97,18 @@ class GuestService:
                     passport_no and by_id.passport_no and by_id.passport_no != passport_no
                 )
                 if not conflicting_tc and not conflicting_passport:
-                    return by_id
+                    return by_id, True
 
         # 2. Kimlik ile arama (satır kilidi ile race condition koruması)
         existing_guest = cls._find_by_identity(tc_no, passport_no, lock=True)
         if existing_guest:
             cls._assert_identity_match(existing_guest, guest_data)
-            return existing_guest
+            return existing_guest, True
 
         # 3. Kayıt yok: yeni oluştur; eşzamanlı insert çakışırsa mevcut kaydı dene
         try:
             with transaction.atomic():
-                return Guest.objects.create(
+                created_guest = Guest.objects.create(
                     first_name=guest_data.get("first_name"),
                     last_name=guest_data.get("last_name"),
                     tc_no=tc_no,
@@ -118,10 +118,11 @@ class GuestService:
                     email=guest_data.get("email"),
                     phone=guest_data.get("phone"),
                 )
+                return created_guest, False
         except IntegrityError:
             # Başka bir istek aynı kimlikle kayıt açmış olabilir; aynı isim kuralı uygulanır.
             existing_guest = cls._find_by_identity(tc_no, passport_no)
             if existing_guest:
                 cls._assert_identity_match(existing_guest, guest_data)
-                return existing_guest
+                return existing_guest, True
             raise

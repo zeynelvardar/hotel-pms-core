@@ -124,7 +124,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
     Havuzda bekleyen (Floating/Blokajsız) rezervasyonları ve kısmi (PATCH) güncellemeleri destekler.
     Misafir verisi ortak profile DEĞİL, rezervasyonun snapshot alanlarına yazılır.
     """
-
+    guest_matched: bool = False
     guest = GuestSummarySerializer(required=False)
     accompanying_guests = GuestSummarySerializer(many=True, required=False)
 
@@ -215,7 +215,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
 
         for index, acc_data in enumerate(accompanying_data):
             try:
-                guest = GuestService.resolve_guest(acc_data)
+                guest, _ = GuestService.resolve_guest(acc_data)
             except GuestIdentityConflict as exc:
                 raise GuestIdentityConflict(
                     detail=f"accompanying_guests[{index}]: {exc.detail}",
@@ -242,7 +242,8 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"guest": "Ana misafir bilgileri eksiksiz girilmelidir."})
 
         # GuestIdentityConflict yakalanmaz; atomic tüm yazımları geri alır, API 409 döner.
-        main_guest = GuestService.resolve_guest(guest_data)
+        main_guest, main_guest_matched = GuestService.resolve_guest(guest_data)
+        self.guest_matched = main_guest_matched
         validated_data["guest"] = main_guest
         validated_data["guest_snapshot"] = build_snapshot(main_guest, guest_data)
 
@@ -262,7 +263,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         accompanying_data = validated_data.pop("accompanying_guests", None)
 
         if guest_data:
-            main_guest = GuestService.resolve_guest(guest_data)
+            main_guest, _ = GuestService.resolve_guest(guest_data)
             same_profile = main_guest.id == instance.guest_id
             validated_data["guest"] = main_guest
             validated_data["guest_snapshot"] = build_snapshot(
@@ -290,4 +291,5 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             merged_view(link.guest, link.snapshot)
             for link in instance.accompanying_links.select_related("guest").order_by("id")
         ]
+        data["guest_matched"] = bool(getattr(self, "guest_matched", False))
         return data
