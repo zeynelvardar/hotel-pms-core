@@ -234,12 +234,17 @@ export const useCreateReservation = (onSuccessCallBack) => {
 
     return useMutation({
         mutationFn: hotelService.createReservation,
-        onSuccess: () => {
-            // ['dashboard'] ön eki hem aktif sonsuz listeyi hem 4 operasyonel sayacı birlikte yeniler
+        onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            toast.success('Rezervasyon başarıyla oluşturuldu.');
+            toast.success("Rezervasyon başarıyla oluşturuldu.")
+            if (data?.guest_matched) {
+                toast(
+                    'Bu TC Kimlik no ile kayıtlı misafir daha önce konaklamış. Önceki bilgiler yeni rezervasyona aktarıldı.',
+                    { duration: 5000 }
+                );
+            }
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
