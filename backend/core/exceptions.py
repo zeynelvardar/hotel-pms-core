@@ -50,11 +50,20 @@ class GuestIdentityConflict(APIException):
         if code is None:
             code = self.default_code
 
+        resolved_existing_guest = existing_guest
+        if resolved_existing_guest is None and isinstance(detail, dict):
+            resolved_existing_guest = detail.get("existing_guest")
+
+        # _resolve_accompanying_guests yeniden fırlatılırken exc.existing_guest okur
+        self.existing_guest = resolved_existing_guest
+
         if isinstance(detail, (dict, list)):
-            self.detail = detail
+            formatted_detail = detail
         else:
-            self.detail = {
+            formatted_detail = {
                 "detail": detail,
                 "code": code,
-                "existing_guest": existing_guest
+                "existing_guest": resolved_existing_guest,
             }
+
+        super().__init__(detail=formatted_detail, code=code)
