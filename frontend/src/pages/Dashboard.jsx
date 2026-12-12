@@ -137,20 +137,14 @@ const Dashboard = () => {
     [activeTab]
   );
 
-  const debouncedState = useDebounce(
-    { activeTab, filters },
-    300
+  // Sadece filtreler debounce edilir (yazarken her tuşta istek atılmasın diye).
+  // Filtreler sekmeler arasında korunduğu için sekme değişimi anında etki eder.
+  const debouncedFilters = useDebounce(filters, 300);
+
+  const apiFilters = useMemo(
+    () => buildApiFilters(debouncedFilters),
+    [debouncedFilters]
   );
-
-  const apiFilters = useMemo(() => {
-    // Debounce edilmiş veri eski sekmeye aitse
-    // filtre gönderme.
-    if (debouncedState.activeTab !== activeTab) {
-      return {};
-    }
-
-    return buildApiFilters(debouncedState.filters);
-  }, [debouncedState, activeTab]);
 
   const ordering = useMemo(() => buildOrdering(sortConfig), [sortConfig]);
 
@@ -183,9 +177,8 @@ const Dashboard = () => {
   const handleTabChange = (tabId) => {
     if (tabId === activeTab) return;
 
-    // Sekmeler arası filtre/sıralama kalıntısı taşınmaz.
+    // Filtreler sekmeler arasında korunur; sadece sıralama sıfırlanır.
     setActiveTab(tabId);
-    setFilters(EMPTY_FILTERS);
     setSortConfig({ key: null, direction: 'asc' });
   };
 
