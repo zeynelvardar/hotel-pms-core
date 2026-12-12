@@ -10,7 +10,10 @@ katmanları arasında ince bir HTTP köprüsü görevi görür:
 
 - Operasyonel Dashboard ve Raporlama Uçları (GET)
   - Tekil dinamik liste ('dashboard/'), 4'lü operasyon sayacı ('dashboard/counts/'),
-    doluluk tahmini ('forecast/'), acenta seçenekleri ve sistem günü.
+    doluluk tahmini ('forecast/') ve sistem günü.
+
+- Acenta Yönetimi (AgencyViewSet)
+  - Aktif acentaların listesi (GET /agencies/) ve yeni acenta oluşturma (POST /agencies/).
 
 - Durum Değişiklikleri (POST / RPC Aksiyonları)
   - Check-in, Check-out, İptal ve Gün Sonu (Night Audit) operasyonlarını yönetir.
@@ -27,7 +30,7 @@ from django.core.exceptions import ValidationError
 from rest_framework.exceptions import APIException, ValidationError as DRFValidationError
 
 from django.db.models import QuerySet
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -35,9 +38,10 @@ from rest_framework.response import Response
 from accounts.permissions import IsReceptionOrAdmin
 from core.pagination import StandardResultsSetPagination
 
-from .models import HotelSettings, Reservation, ReservationAgency, ReservationStatus
+from .models import Agency, HotelSettings, Reservation, ReservationStatus
 from .selectors import DashboardCountSelector, ReservationDashboardSelector
 from .serializers import (
+    AgencySerializer,
     DashboardReservationSerializer,
     ReservationCreateUpdateSerializer,
     ReservationGuestEditSerializer,
@@ -50,6 +54,25 @@ from .services import (
     ReservationGuestSnapshotService,
 )
 from guests.serializers import GuestSummarySerializer
+
+
+class AgencyViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Dinamik acenta uçları:
+    - GET  /api/agencies/ : Aktif acentalar (ad sırasına göre, sayfalamasız)
+    - POST /api/agencies/ : Yeni acenta oluşturur (aynı isim için 400 döner)
+    """
+    permission_classes = [IsReceptionOrAdmin]
+    serializer_class = AgencySerializer
+    pagination_class = None
+
+    def get_queryset(self) -> QuerySet[Agency]:
+        return Agency.objects.filter(is_active=True).order_by("name")
+
 
 class ReservationViewSet(viewsets.ModelViewSet):
     """
@@ -103,11 +126,6 @@ class ReservationViewSet(viewsets.ModelViewSet):
         """
         counts = DashboardCountSelector.get_operational_counts()
         return Response(counts, status=status.HTTP_200_OK)
-
-    @action(detail=False, methods=["get"], url_path="agency-choices")
-    def get_agency_choices(self, request: Request) -> Response:
-        choices = [{"value": key, "label": label} for key, label in ReservationAgency.choices]
-        return Response(choices, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="forecast")
     def occupancy_forecast(self, request: Request) -> Response:

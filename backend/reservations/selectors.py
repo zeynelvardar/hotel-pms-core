@@ -13,6 +13,7 @@ Neyi Çözer?
 - Aynı tarihteki yoğun kayıtlarda PostgreSQL OFFSET/LIMIT kaymasıyla oluşan tekrar/kayıp
   satır sorununu deterministik 'id' ikincil anahtarıyla engeller.
 - Misafir araması hem ortak profil hem rezervasyona özel snapshot alanlarında yapılır.
+- Acenta filtresi ve sıralaması dinamik Agency tablosu üzerinden çalışır.
 """
 
 from datetime import date, datetime
@@ -28,7 +29,6 @@ from .models import (
     HotelSettings,
     Reservation,
     ReservationAccompanyingGuest,
-    ReservationAgency,
     ReservationStatus,
 )
 
@@ -111,7 +111,7 @@ def _build_choices_search_q( # GÖREVİ: KULLANICININ ARAMA KUTUSUNA YAZDIĞI KE
         raw_term: str, # 3. Kullanıcının arama kutusuna yazdığı ham metin.
 ) -> Q: # Geriye Django'nun filtreleme yapabilmesi için bir Q nesnesi döndürür.
     """
-    Veritabanında İngilizce kod (DIRECT, VC, IN_HOUSE) tutulurken ekranda Türkçe etiket
+    Veritabanında İngilizce kod (IN_HOUSE, VC) tutulurken ekranda Türkçe etiket
     görünen alanlar için hem kod hem etiket üzerinden hibrit arama Q objesi üretir.
     """
     term = raw_term.strip() # ham metni temizler.
@@ -189,7 +189,7 @@ class ReservationDashboardSelector:
         "balance": ("total_price",),
         "total_price": ("total_price",),
         "status": ("status",),
-        "agency": ("agency",),
+        "agency": ("agency__name",),
         "updated_at": ("updated_at",),
         "id": ("id",),
     }
@@ -206,6 +206,7 @@ class ReservationDashboardSelector:
             "room",
             "room__room_type",
             "booked_room_type",
+            "agency",
         ).prefetch_related(
             Prefetch(
                 "accompanying_links",
@@ -282,10 +283,10 @@ class ReservationDashboardSelector:
         if status_query:
             qs = qs.filter(_build_choices_search_q("status", ReservationStatus, status_query))
 
-        # 8. ACENTA / SATIŞ KANALI (Yüzlerce acenta ve Türkçe etiket için hibrit yazarak arama)
+        # 8. ACENTA / SATIŞ KANALI (Dinamik Agency adı üzerinden, büyük-küçük harf duyarsız arama)
         agency_query = (filters.get("agency") or "").strip()
         if agency_query:
-            qs = qs.filter(_build_choices_search_q("agency", ReservationAgency, agency_query))
+            qs = qs.filter(agency__name__icontains=agency_query)
 
         return qs
 

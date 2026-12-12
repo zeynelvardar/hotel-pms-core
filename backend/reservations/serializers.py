@@ -5,6 +5,10 @@ Misafir verisi mimarisi:
 - Ortak Guest profili yalnızca kimlik kaydıdır (GuestService.resolve_guest ile çözülür, güncellenmez).
 - Rezervasyonda gösterilen misafir verisi, rezervasyona özel snapshot ile profilin birleşimidir
   (guest_snapshot.merged_view). Böylece bir rezervasyondaki değişiklik diğerlerine sızmaz.
+
+Acenta:
+- Acenta bir PK (Agency) olarak taşınır. Yeni kayıtta acenta verilmezse varsayılan acenta atanır.
+- AgencySerializer, acenta oluşturma ucunda büyük-küçük harf duyarsız tekillik doğrular.
 """
 
 from typing import Any, Optional
@@ -20,13 +24,38 @@ from guests.validators import validate_past_date, validate_tckn
 from rooms.models import Room, RoomStatus, RoomType
 
 from .guest_snapshot import build_snapshot, merged_view
-from .models import HotelSettings, Reservation, ReservationStatus
+from .models import Agency, HotelSettings, Reservation, ReservationStatus
 from .services import ReservationGuestSnapshotService
 
 
 def _serialize_accompanying(obj: Reservation) -> list[dict[str, Any]]:
     # selectors.py içindeki Prefetch önbelleğini kullanır (ek sorgu yok).
     return [merged_view(link.guest, link.snapshot) for link in obj.accompanying_links.all()]
+
+
+class AgencySerializer(serializers.ModelSerializer):
+    """
+    Dinamik acenta listeleme ve oluşturma serializer'ı.
+    Aynı isim (boşluk ve büyük-küçük harf farkı gözetilmeden) tekrar girilirse 400 döner.
+    """
+
+    class Meta:
+        model = Agency
+        fields = ["id", "name", "is_active", "created_at"]
+        read_only_fields = ["id", "is_active", "created_at"]
+
+    def validate_name(self, value: str) -> str:
+        normalized = Agency.normalize_name(value)
+        if len(normalized) < 2:
+            raise serializers.ValidationError("Acenta adı en az 2 karakter olmalıdır.")
+
+        duplicate_qs = Agency.objects.filter(name__iexact=normalized)
+        if self.instance is not None:
+            duplicate_qs = duplicate_qs.exclude(pk=self.instance.pk)
+        if duplicate_qs.exists():
+            raise serializers.ValidationError(f"'{normalized}' adlı bir acenta zaten kayıtlı.")
+
+        return normalized
 
 
 class ReservationGuestEditSerializer(serializers.Serializer):
@@ -71,7 +100,9 @@ class DashboardReservationSerializer(serializers.ModelSerializer):
     booked_room_type_name = serializers.CharField(source="booked_room_type.name", read_only=True)
 
     status_display = serializers.CharField(source="get_status_display", read_only=True)
-    agency_display = serializers.CharField(source="get_agency_display", read_only=True)
+
+    # Acenta: agency = PK (filtre/form için), agency_display = görünen ad (tablo için)
+    agency_display = serializers.CharField(source="agency.name", read_only=True)
 
     accompanying_guests = serializers.SerializerMethodField()
     total_guest_count = serializers.SerializerMethodField()
@@ -139,6 +170,11 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         queryset=Room.objects.all(), source="room", required=False, allow_null=True
     )
 
+    # Acenta (PK). Yeni kayıtta boş bırakılırsa Agency.get_default() atanır.
+    agency = serializers.PrimaryKeyRelatedField(
+        queryset=Agency.objects.filter(is_active=True), required=False
+    )
+
     total_price = serializers.DecimalField(
         max_digits=10, decimal_places=2, required=False, default=0.00
     )
@@ -173,6 +209,13 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
                     f"Giriş tarihi otel sistem gününden ({formatted_sys_date}) önce olamaz."
                 )
             })
+
+        # Acenta: yeni kayıtta gönderilmediyse varsayılan acentayı ata (Walk-in / ilk aktif)
+        if not self.instance and "agency" not in attrs:
+            default_agency = Agency.get_default()
+            if not default_agency:
+                raise serializers.ValidationError({"agency": "Aktif bir acenta bulunamadı."})
+            attrs["agency"] = default_agency
 
         booked_room_type = attrs.get("booked_room_type", getattr(self.instance, "booked_room_type", None))
         if not booked_room_type:
@@ -306,6 +349,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             merged_view(link.guest, link.snapshot)
             for link in instance.accompanying_links.select_related("guest").order_by("id")
         ]
+        data["agency_display"] = instance.agency.name
         data["guest_matched"] = bool(getattr(self, "guest_matched", False))
         data["accompanying_guests_matched"] = bool(
             getattr(self, "accompanying_guests_matched", False)

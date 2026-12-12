@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections
+from django.db import IntegrityError, close_old_connections, transaction
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from rest_framework import status
@@ -13,7 +13,7 @@ from rest_framework.test import APIClient, APITestCase
 from accounts.models import User, UserRole
 from guests.models import Guest
 from rooms.models import Room, RoomStatus, RoomType
-from .models import HotelSettings, Reservation, ReservationStatus
+from .models import Agency, HotelSettings, Reservation, ReservationStatus
 
 # Geçerli TCKN algoritması üreten yardımcı sabitler (10. ve 11. hane doğrulamalı)
 VALID_TCKN_PRIMARY = "13579246816"
@@ -48,6 +48,7 @@ class ReservationConcurrencyTests(TestCase):
             room_type=self.room_type,
             floor=1,
         )
+        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
     def test_floating_reservation_creation(self) -> None:
@@ -56,6 +57,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest1,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=3),
             total_price=4500,
@@ -65,6 +67,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest2,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=3),
             total_price=4500,
@@ -80,6 +83,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest1,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=3),
             total_price=4500,
@@ -90,6 +94,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest2,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date + timedelta(days=1),
             check_out_date=self.system_date + timedelta(days=4),
             total_price=4500,
@@ -110,6 +115,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest1,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=1),
             total_price=1000,
@@ -120,6 +126,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest2,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=1),
             total_price=1000,
@@ -135,6 +142,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest1,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=3000,
@@ -145,6 +153,7 @@ class ReservationConcurrencyTests(TestCase):
             guest=self.guest2,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date + timedelta(days=2),
             check_out_date=self.system_date + timedelta(days=4),
             total_price=3000,
@@ -173,12 +182,14 @@ class ReservationDashBoardApiTests(APITestCase):
         )
         self.room_type = RoomType.objects.create(name="Std", code="STD", base_price=100)
         self.room = Room.objects.create(room_number="101", room_type=self.room_type, floor=1)
+        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
         Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=200,
@@ -188,6 +199,7 @@ class ReservationDashBoardApiTests(APITestCase):
             guest=self.guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date + timedelta(days=2),
             check_out_date=self.system_date + timedelta(days=4),
             total_price=200,
@@ -248,6 +260,7 @@ class ReservationActionApiTests(APITestCase):
         self.room_type = RoomType.objects.create(name="Suite", code="SUT", base_price=2000)
         self.room = Room.objects.create(room_number="201", room_type=self.room_type, floor=2)
         self.room_alt = Room.objects.create(room_number="202", room_type=self.room_type, floor=2)
+        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
         self.client.force_authenticate(user=self.receptionist)
@@ -258,6 +271,7 @@ class ReservationActionApiTests(APITestCase):
             guest=self.guest,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=4000,
@@ -277,6 +291,7 @@ class ReservationActionApiTests(APITestCase):
             guest=self.guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=4000,
@@ -309,6 +324,7 @@ class ReservationActionApiTests(APITestCase):
             guest=self.guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=4000,
@@ -344,6 +360,7 @@ class ReservationActionApiTests(APITestCase):
             guest=self.guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=4000,
@@ -362,6 +379,7 @@ class ReservationActionApiTests(APITestCase):
             guest=self.guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=4000,
@@ -394,6 +412,7 @@ class ReservationGuestApiTests(APITestCase):
         )
         self.room_type = RoomType.objects.create(name="Standard", code="STD", base_price=1000)
         self.room = Room.objects.create(room_number="301", room_type=self.room_type, floor=3)
+        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
         self.client.force_authenticate(user=self.receptionist)
@@ -409,6 +428,7 @@ class ReservationGuestApiTests(APITestCase):
             "guest": guest_payload,
             "booked_room_type_id": self.room_type.pk,
             "room_id": None,
+            "agency": self.agency.pk,
             "check_in_date": start_date.isoformat(),
             "check_out_date": (start_date + timedelta(days=2)).isoformat(),
             "total_price": "2000.00",
@@ -521,6 +541,7 @@ class ReservationGuestApiTests(APITestCase):
             guest=self.main_guest,
             booked_room_type=self.room_type,
             room=self.room,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=2000,
@@ -568,6 +589,7 @@ class ReservationGuestApiTests(APITestCase):
                 guest=self.main_guest,
                 booked_room_type=self.room_type,
                 room=self.room if res_status == ReservationStatus.IN_HOUSE else None,
+                agency=self.agency,
                 check_in_date=self.system_date,
                 check_out_date=self.system_date + timedelta(days=2),
                 total_price=2000,
@@ -584,7 +606,6 @@ class ReservationGuestApiTests(APITestCase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
             res.refresh_from_db()
             self.assertEqual(res.accompanying_guests.count(), 1)
-            
 
     def test_add_accompanying_guest_to_closed_statuses_fails(self) -> None:
         """CHECKED_OUT, CANCELLED, NO_SHOW için ek misafir ekleme 400 dönmeli ve liste değişmemelidir."""
@@ -597,6 +618,7 @@ class ReservationGuestApiTests(APITestCase):
                 guest=self.main_guest,
                 booked_room_type=self.room_type,
                 room=None,
+                agency=self.agency,
                 check_in_date=self.system_date,
                 check_out_date=self.system_date + timedelta(days=2),
                 total_price=2000,
@@ -620,6 +642,7 @@ class ReservationGuestApiTests(APITestCase):
             guest=self.main_guest,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=2000,
@@ -649,6 +672,7 @@ class ReservationGuestApiTests(APITestCase):
             guest=self.main_guest,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=2000,
@@ -673,6 +697,7 @@ class ReservationGuestApiTests(APITestCase):
             guest=self.main_guest,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=2000,
@@ -699,6 +724,7 @@ class ReservationGuestApiTests(APITestCase):
             guest=self.main_guest,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=2000,
@@ -726,6 +752,7 @@ class ReservationGuestApiTests(APITestCase):
             guest=self.main_guest,
             booked_room_type=self.room_type,
             room=None,
+            agency=self.agency,
             check_in_date=self.system_date,
             check_out_date=self.system_date + timedelta(days=2),
             total_price=2000,
@@ -755,6 +782,7 @@ class ConcurrentGuestCreationTests(TransactionTestCase):
             role=UserRole.RECEPTION,
         )
         self.room_type = RoomType.objects.create(name="Concurrent Room", code="CNK", base_price=1200)
+        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
     def _send_create_request(self, offset: int) -> int:
@@ -770,6 +798,7 @@ class ConcurrentGuestCreationTests(TransactionTestCase):
             },
             "booked_room_type_id": self.room_type.pk,
             "room_id": None,
+            "agency": self.agency.pk,
             "check_in_date": start_date.isoformat(),
             "check_out_date": (start_date + timedelta(days=1)).isoformat(),
             "total_price": "1200.00",
@@ -795,3 +824,190 @@ class ConcurrentGuestCreationTests(TransactionTestCase):
         self.assertNotIn(status.HTTP_500_INTERNAL_SERVER_ERROR, statuses)
         self.assertIn(status.HTTP_201_CREATED, statuses)
         self.assertEqual(Guest.objects.filter(tc_no=VALID_TCKN_THIRD).count(), 1)
+
+
+# ==========================================
+# ACENTA (AGENCY) TESTLERİ
+# ==========================================
+
+class AgencyModelTests(TestCase):
+    def test_name_is_normalized_on_save(self) -> None:
+        """Baştaki/sondaki ve ardışık boşluklar kayıttan önce temizlenmelidir."""
+        agency = Agency.objects.create(name="  Coral   Travel  ")
+        self.assertEqual(agency.name, "Coral Travel")
+
+    def test_duplicate_name_case_insensitive_is_rejected(self) -> None:
+        """Büyük-küçük harf farkı olsa bile aynı isimli iki acenta oluşturulamamalıdır."""
+        Agency.objects.create(name="Booking.com")
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Agency.objects.create(name="BOOKING.COM")
+
+    def test_get_default_prefers_active_walk_in(self) -> None:
+        """Varsayılan acenta aktif 'Münferit (Walk-in)' kaydıdır."""
+        Agency.objects.create(name="Expedia")
+        walk_in = Agency.objects.create(name=Agency.WALK_IN_NAME)
+        self.assertEqual(Agency.get_default(), walk_in)
+
+    def test_get_default_falls_back_to_first_active_when_walk_in_missing(self) -> None:
+        """Walk-in yoksa ilk aktif acenta varsayılan olur; pasif acenta seçilmez."""
+        Agency.objects.create(name="Pasif Acenta", is_active=False)
+        first_active = Agency.objects.create(name="Expedia")
+        self.assertEqual(Agency.get_default(), first_active)
+
+
+class AgencyApiTests(APITestCase):
+    client: APIClient
+
+    def setUp(self) -> None:
+        self.receptionist = User.objects.create_user(
+            username="recep_agency",
+            email="rec_agency@hotel.com",
+            password="Pass123!",
+            role=UserRole.RECEPTION,
+        )
+        self.client.force_authenticate(user=self.receptionist)
+        self.list_url = reverse("reservations:agency-list")
+
+    def test_list_returns_only_active_agencies(self) -> None:
+        """GET yalnızca aktif acentaları döndürmelidir."""
+        Agency.objects.create(name="Expedia")
+        Agency.objects.create(name="Eski Acenta", is_active=False)
+
+        response = cast(Response, self.client.get(self.list_url))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        names = [item["name"] for item in response.data]
+        self.assertIn("Expedia", names)
+        self.assertNotIn("Eski Acenta", names)
+
+    def test_create_agency_returns_201(self) -> None:
+        """POST yeni bir acenta oluşturmalıdır."""
+        response = cast(Response, self.client.post(self.list_url, {"name": "Odamax"}, format="json"))
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(Agency.objects.filter(name="Odamax", is_active=True).exists())
+
+    def test_duplicate_name_ignoring_case_and_spaces_returns_400(self) -> None:
+        """Aynı isim (büyük-küçük harf ve boşluk farkı gözetilmeden) 400 döndürmelidir."""
+        Agency.objects.create(name="Booking.com")
+        response = cast(
+            Response,
+            self.client.post(self.list_url, {"name": "  booking.COM "}, format="json"),
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("zaten kayıtlı", str(response.data))
+        self.assertEqual(Agency.objects.filter(name__iexact="booking.com").count(), 1)
+
+    def test_too_short_name_returns_400(self) -> None:
+        """Tek karakterli acenta adı kabul edilmemelidir."""
+        response = cast(Response, self.client.post(self.list_url, {"name": "A"}, format="json"))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_reservation_without_agency_gets_default(self) -> None:
+        """Rezervasyonda acenta verilmezse varsayılan acenta atanmalıdır."""
+        room_type = RoomType.objects.create(name="Default", code="DEF", base_price=500)
+        walk_in = Agency.objects.create(name=Agency.WALK_IN_NAME)
+        guest = Guest.objects.create(first_name="Varsayılan", last_name="Acenta", passport_no="DEFAG1")
+        payload = {
+            "guest": {"first_name": "Varsayılan", "last_name": "Acenta", "passport_no": "DEFAG1"},
+            "booked_room_type_id": room_type.pk,
+            "room_id": None,
+            "check_in_date": HotelSettings.get_current_date().isoformat(),
+            "check_out_date": (HotelSettings.get_current_date() + timedelta(days=1)).isoformat(),
+            "total_price": "500.00",
+            "status": ReservationStatus.RESERVED,
+        }
+        response = cast(
+            Response,
+            self.client.post(reverse("reservations:reservation-list"), payload, format="json"),
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        created = Reservation.objects.get(pk=cast(dict[str, Any], response.data)["id"])
+        self.assertEqual(created.agency_id, walk_in.pk)
+        self.assertEqual(cast(dict[str, Any], response.data)["agency_display"], walk_in.name)
+        self.assertEqual(guest.pk, created.guest_id)
+
+
+class ReservationAgencyFilterTests(APITestCase):
+    client: APIClient
+
+    def setUp(self) -> None:
+        self.receptionist = User.objects.create_user(
+            username="recep_filter",
+            email="rec_filter@hotel.com",
+            password="Pass123!",
+            role=UserRole.RECEPTION,
+        )
+        self.room_type = RoomType.objects.create(name="Filter", code="FLT", base_price=900)
+        self.booking = Agency.objects.create(name="Booking.com")
+        self.expedia = Agency.objects.create(name="Expedia")
+        self.system_date = HotelSettings.get_current_date()
+
+        self.guest_a = Guest.objects.create(first_name="Ahmet", last_name="Filtre", passport_no="FLTA1")
+        self.guest_b = Guest.objects.create(first_name="Berna", last_name="Filtre", passport_no="FLTB1")
+
+        self.res_booking = Reservation.objects.create(
+            guest=self.guest_a,
+            booked_room_type=self.room_type,
+            room=None,
+            agency=self.booking,
+            check_in_date=self.system_date,
+            check_out_date=self.system_date + timedelta(days=2),
+            total_price=1000,
+            status=ReservationStatus.RESERVED,
+        )
+        self.res_expedia = Reservation.objects.create(
+            guest=self.guest_b,
+            booked_room_type=self.room_type,
+            room=None,
+            agency=self.expedia,
+            check_in_date=self.system_date,
+            check_out_date=self.system_date + timedelta(days=2),
+            total_price=2000,
+            status=ReservationStatus.RESERVED,
+        )
+        self.client.force_authenticate(user=self.receptionist)
+        self.dashboard_url = reverse("reservations:reservation-dashboard")
+
+    def test_agency_filter_matches_name_case_insensitively(self) -> None:
+        """agency filtresi acenta adı üzerinden, büyük-küçük harf duyarsız çalışmalıdır."""
+        response = cast(
+            Response,
+            self.client.get(self.dashboard_url, {"tab": "arrivals", "agency": "BOOK"}),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = [row["id"] for row in response.data["results"]]
+        self.assertEqual(ids, [self.res_booking.pk])
+
+    def test_dashboard_row_exposes_agency_pk_and_display_name(self) -> None:
+        """Dashboard satırı acentanın PK'sini ve görünen adını taşımalıdır."""
+        response = cast(Response, self.client.get(self.dashboard_url, {"tab": "arrivals"}))
+        row = next(r for r in response.data["results"] if r["id"] == self.res_expedia.pk)
+        self.assertEqual(row["agency"], self.expedia.pk)
+        self.assertEqual(row["agency_display"], "Expedia")
+
+    def test_ordering_by_agency_name(self) -> None:
+        """agency sıralaması acenta adına göre yapılmalıdır."""
+        response = cast(
+            Response,
+            self.client.get(self.dashboard_url, {"tab": "arrivals", "ordering": "agency"}),
+        )
+        names = [row["agency_display"] for row in response.data["results"]]
+        self.assertEqual(names, sorted(names))
+
+    def test_agency_change_on_closed_reservation_is_blocked(self) -> None:
+        """Kapalı bir rezervasyonun acentası değiştirilememelidir (clean() kontrolü)."""
+        closed = Reservation.objects.create(
+            guest=self.guest_a,
+            booked_room_type=self.room_type,
+            room=None,
+            agency=self.booking,
+            check_in_date=self.system_date,
+            check_out_date=self.system_date + timedelta(days=1),
+            total_price=500,
+            status=ReservationStatus.CANCELLED,
+        )
+        closed.agency = self.expedia
+        with self.assertRaises(ValidationError):
+            closed.save()
+        closed.refresh_from_db()
+        self.assertEqual(closed.agency_id, self.booking.pk)

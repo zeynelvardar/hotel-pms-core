@@ -1,7 +1,7 @@
 import random
 from datetime import timedelta
 from django.core.management.base import BaseCommand
-from reservations.models import Reservation, ReservationStatus, ReservationAgency, HotelSettings
+from reservations.models import Agency, Reservation, ReservationStatus, HotelSettings
 from rooms.models import Room, RoomType
 from guests.models import Guest
 
@@ -10,33 +10,39 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            '--count', 
-            type=int, 
-            default=300, 
+            '--count',
+            type=int,
+            default=300,
             help='Oluşturulacak rezervasyon sayısı (200-400 arası)'
         )
 
     def handle(self, *args, **options):
         count = options['count']
-        
+
         rooms = list(Room.objects.all())
         room_types = list(RoomType.objects.all())
         guests = list(Guest.objects.all())
+        # Sabit enum yerine veritabanındaki aktif acentalar kullanılır
+        agencies = list(Agency.objects.filter(is_active=True))
 
         if not room_types or not guests:
             self.stdout.write(self.style.ERROR('Hata: Veritabanında Oda Tipi (RoomType) veya Misafir (Guest) bulunamadı! Önce onları eklemelisin.'))
             return
 
+        if not agencies:
+            self.stdout.write(self.style.ERROR('Hata: Aktif acenta (Agency) bulunamadı! Önce acenta eklemelisin.'))
+            return
+
         # Otelin güncel sistem tarihini alıyoruz (Geçmiş tarih kuralına takılmamak için)
         current_date = HotelSettings.get_current_date()
-        
+
         created_count = 0
         self.stdout.write(f'🚀 {count} adet test rezervasyonu oluşturuluyor...')
 
         for _ in range(count):
             room_type = random.choice(room_types)
             guest = random.choice(guests)
-            
+
             # Eğer odalar varsa rastgele bir oda seçebiliriz (veya boş/blokajsız bırakabiliriz)
             room = random.choice(rooms) if rooms and random.choice([True, False]) else None
 
@@ -52,7 +58,7 @@ class Command(BaseCommand):
                     guest=guest,
                     booked_room_type=room_type,
                     room=room,
-                    agency=random.choice(ReservationAgency.values),
+                    agency=random.choice(agencies),
                     check_in_date=check_in_date,
                     check_out_date=check_out_date,
                     status=ReservationStatus.RESERVED,

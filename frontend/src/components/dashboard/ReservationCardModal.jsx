@@ -4,14 +4,16 @@
 - Odadaki misafirleri listeler ve çift tıklamayla GuestCardModal'ı tetikler.
 - Misafir kartı bu rezervasyon bağlamında açılır: yapılan düzenleme yalnızca bu rezervasyona
 - özel (snapshot) kaydedilir; ortak misafir profili ve diğer rezervasyonlar etkilenmez.
+- Acenta: dinamik liste (AgencySelect). Pasif/silinmiş acenta mevcut kayıtta korunur.
  */
 
 import { useState, useEffect, useMemo } from 'react';
 import { getNextDay } from '../../utils/formatters';
-import { useUpdateReservation, useReservationAction, useAgencyChoices, useReservationDetail } from '../../hooks/useHotelData';
+import { useUpdateReservation, useReservationAction, useReservationDetail } from '../../hooks/useHotelData';
 import { X, Save, Users, Calendar, Building, CreditCard, FileText, Ban, Loader2, DoorOpen, UserPlus } from 'lucide-react';
 import GuestCardModal from './GuestCardModal';
 import RoomAssignmentModal from './RoomAssignmentModal';
+import AgencySelect from './AgencySelect';
 
 // Ortak form sınıfları (brief: h-10 input, rounded-lg, border-control, mürekkep focus)
 const FIELD_BASE = 'w-full h-10 rounded-lg border border-control bg-surface px-3 text-sm text-ink outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink read-only:bg-sunken read-only:text-ink-soft disabled:bg-sunken disabled:text-ink-soft disabled:border-line';
@@ -21,6 +23,20 @@ const BTN_PRIMARY = 'inline-flex h-9 items-center justify-center gap-2 rounded-l
 const BTN_SECONDARY = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition duration-150 motion-reduce:transition-none hover:bg-sunken disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer';
 const BTN_GHOST = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-ink-soft transition duration-150 motion-reduce:transition-none hover:bg-sunken cursor-pointer';
 const BTN_DANGER = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-bad-fg px-4 text-sm font-medium text-surface transition duration-150 motion-reduce:transition-none hover:opacity-90 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer';
+
+// Form durumunu sunucu verisinden üretir (açılış, düzenleme iptali ve senkronizasyonda tek kaynak)
+const buildFormFromData = (data) => ({
+    id: data.id,
+    checkIn: data.check_in_date,
+    checkOut: data.check_out_date,
+    agency: data.agency ?? null,           // Acenta PK; pasif olsa da mevcut kayıt korunur
+    totalPrice: data.total_price || '',
+    notes: data.notes || '',
+    status: data.status,
+    roomId: data.room_id || null,
+    _displayRoomNumber: data.room_number,
+    _displayRoomTypeCode: data.booked_room_type_code
+});
 
 const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // ==========================================
@@ -38,7 +54,6 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     // ==========================================
     // 2. SUNUCU SORGULARI VE MUTASYONLAR
     // ==========================================
-    const { data: agencyChoices, isLoading: isAgenciesLoading } = useAgencyChoices();
     const { data: freshReservation } = useReservationDetail(reservationData?.id, isOpen);
 
     const currentData = freshReservation ?? reservationData;
@@ -72,19 +87,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     useEffect(() => {
         if (isOpen && currentData) {
             if (!isEditing) {
-                setFormData({
-                    id: currentData.id,
-                    checkIn: currentData.check_in_date,
-                    checkOut: currentData.check_out_date,
-                    agency: currentData.agency || 'DIRECT',
-                    totalPrice: currentData.total_price || '',
-                    notes: currentData.notes || '',
-                    status: currentData.status,
-                    roomId: currentData.room_id || null,
-
-                    _displayRoomNumber: currentData.room_number,
-                    _displayRoomTypeCode: currentData.booked_room_type_code
-                });
+                setFormData(buildFormFromData(currentData));
             }
         } else if (!isOpen) {
             setIsEditing(false);
@@ -120,6 +123,10 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
         setFormData(prev => ({ ...prev, [name]: value }));
     };
 
+    const handleAgencyChange = (agencyId) => {
+        setFormData(prev => ({ ...prev, agency: agencyId }));
+    };
+
     const handleRoomAssign = (newRoomId, newRoomNumber = null) => {
         setFormData(prev => ({
             ...prev,
@@ -129,18 +136,7 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
     };
 
     const handleCancelEdit = () => {
-        setFormData({
-            id: currentData.id,
-            checkIn: currentData.check_in_date,
-            checkOut: currentData.check_out_date,
-            agency: currentData.agency || 'DIRECT',
-            totalPrice: currentData.total_price || '',
-            notes: currentData.notes || '',
-            status: currentData.status,
-            roomId: currentData.room_id || null,
-            _displayRoomNumber: currentData.room_number,
-            _displayRoomTypeCode: currentData.booked_room_type_code
-        });
+        setFormData(buildFormFromData(currentData));
         setIsEditing(false);
     };
 
@@ -149,11 +145,14 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
         const payload = {
             check_in_date: formData.checkIn,
             check_out_date: formData.checkOut,
-            agency: formData.agency,
             total_price: formData.totalPrice || '0.00',
             notes: formData.notes,
             room_id: formData.roomId
         };
+        // Acenta yalnızca değiştiyse gönderilir; pasif acenta kaydı böylece bozulmaz.
+        if (formData.agency !== (currentData.agency ?? null)) {
+            payload.agency = formData.agency;
+        }
         updateMutation.mutate({ id: formData.id, data: payload });
     };
 
@@ -234,17 +233,15 @@ const ReservationCardModal = ({ isOpen, onClose, reservationData }) => {
 
                         <form id="res-card-form" onSubmit={handleSave} className="space-y-4">
                             <div>
-                                <label className={`${LABEL} justify-between`}>
-                                    <span className="flex items-center gap-1.5"><Building size={13} strokeWidth={1.75} /> Acenta / Kanal</span>
-                                    {isAgenciesLoading && <Loader2 size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none text-ink-faint" />}
+                                <label className={LABEL}>
+                                    <Building size={13} strokeWidth={1.75} /> Acenta / Kanal
                                 </label>
-                                <select name="agency" value={formData.agency} onChange={handleChange} disabled={!isEditing || isReadOnly || isAgenciesLoading} className={FIELD_BASE}>
-                                    {agencyChoices?.map((choice) => (
-                                        <option key={choice.value} value={choice.value}>
-                                            {choice.label}
-                                        </option>
-                                    ))}
-                                </select>
+                                <AgencySelect
+                                    value={formData.agency}
+                                    onChange={handleAgencyChange}
+                                    disabled={!isEditing || isReadOnly || updateMutation.isPending}
+                                    fallbackLabel={currentData.agency_display ? `${currentData.agency_display} (pasif)` : null}
+                                />
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">

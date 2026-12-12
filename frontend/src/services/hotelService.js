@@ -158,13 +158,24 @@ export const hotelService = {
         return response.data;
     },
 
-    getAgencyChoices: async () => {
-        const response = await api.get('reservations/agency-choices/');
+    // ==========================================
+    // 6. ACENTA (AGENCY) UÇLARI
+    // ==========================================
+
+    // Aktif acentalar (sayfalamasız dizi). Eski sabit 'agency-choices' ucu kaldırıldı.
+    getAgencies: async () => {
+        const response = await api.get('agencies/');
+        return extractData(response);
+    },
+
+    // Yeni acenta oluşturur. Aynı isim varsa backend 400 döner.
+    createAgency: async (name) => {
+        const response = await api.post('agencies/', { name });
         return response.data;
     },
 
     // ==========================================
-    // 6. RAPORLAMA VE FORECAST UÇLARI
+    // 7. RAPORLAMA VE FORECAST UÇLARI
     // ==========================================
 
     getOccupancyForecast: async ({ startDate, endDate, roomTypeId } = {}, signal) => {

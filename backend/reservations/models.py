@@ -7,6 +7,8 @@ MİMARİ NOTU:
   Rezervasyona özel misafir verisi Reservation.guest_snapshot (ana misafir) ve
   ReservationAccompanyingGuest.snapshot (ek misafirler) alanlarında tutulur. Böylece bir
   rezervasyondaki değişiklik aynı misafirin diğer rezervasyonlarını etkilemez.
+- ACENTA: Sabit enum yerine dinamik Agency tablosu kullanılır. Silme yerine is_active ile pasife alınır;
+  rezervasyonlar PROTECT ile korunur.
 """
 
 from datetime import date, timedelta
@@ -16,6 +18,7 @@ from django.core.exceptions import FieldError, ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.models import Func, Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 from guests.models import Guest
 from rooms.models import Room, RoomType
@@ -29,17 +32,44 @@ class ReservationStatus(models.TextChoices):
     NO_SHOW = "NO_SHOW", "Gelmedi (No-Show)"
 
 
+class Agency(models.Model):
+    """
+    Dinamik acenta / satış kanalı kaydı.
+    - name: Boşluklar normalize edilir (baş/son ve çift boşluk), büyük-küçük harf farkı gözetilmeden benzersizdir.
+    - is_active: Silme yerine pasife alma. Pasif acenta yeni rezervasyonlarda seçilemez, eski kayıtlar korunur.
+    """
 
-class ReservationAgency(models.TextChoices):
-    DIRECT = "DIRECT", "Münferit (Walk-in)"
-    BOOKING = "BOOKING", "Booking.com"
-    EXPEDIA = "EXPEDIA", "Expedia"
-    ETS = "ETS", "ETS Tur"
-    TATILBUDUR = "TATILBUDUR", "TatilBudur"
-    ODAMAX = "ODAMAX", "Odamax"
-    CORAL = "CORAL", "Coral Travel / Odeon"
-    ANEX = "ANEX", "Anex Tour"
-    CORPORATE = "CORPORATE", "Kurumsal Şirket"
+    WALK_IN_NAME = "Münferit (Walk-in)"
+
+    name = models.CharField(max_length=100, verbose_name="Acenta Adı")
+    is_active = models.BooleanField(default=True, verbose_name="Aktif mi?")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Oluşturulma Tarihi")
+
+    class Meta:
+        verbose_name = "Acenta"
+        verbose_name_plural = "Acentalar"
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(Lower("name"), name="uniq_agency_name_ci"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @staticmethod
+    def normalize_name(raw: Optional[str]) -> str:
+        """Baş/son ve ardışık boşlukları tek boşluğa indirger."""
+        return " ".join((raw or "").split())
+
+    def save(self, *args, **kwargs):
+        self.name = self.normalize_name(self.name)
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_default(cls) -> Optional["Agency"]:
+        """Varsayılan acenta: aktif 'Münferit (Walk-in)'; yoksa ilk aktif acenta."""
+        default = cls.objects.filter(name__iexact=cls.WALK_IN_NAME, is_active=True).first()
+        return default or cls.objects.filter(is_active=True).order_by("id").first()
 
 
 class Reservation(models.Model):
@@ -49,8 +79,8 @@ class Reservation(models.Model):
         guest_id: int
         room_id: Optional[int]
         booked_room_type_id: int
+        agency_id: int
         get_status_display: Callable[[], str]
-        get_agency_display: Callable[[], str]
 
     CLOSED_STATUSES = [
         ReservationStatus.CHECKED_OUT,
@@ -96,11 +126,10 @@ class Reservation(models.Model):
     )
 
     # --- SATIŞ VE DURUM (SALES & STATUS) --- #
-    agency = models.CharField(
-        max_length=20,
-        choices=ReservationAgency.choices,
-        default=ReservationAgency.DIRECT,
-        db_index=True,
+    agency = models.ForeignKey(
+        Agency,
+        on_delete=models.PROTECT,
+        related_name="reservations",
         verbose_name="Acenta / Satış Kanalı",
     )
     check_in_date = models.DateField(verbose_name="Check-in Tarihi")
@@ -228,7 +257,7 @@ class Reservation(models.Model):
         if self.pk:
             old_instance = (
                 Reservation.objects.filter(pk=self.pk)
-                .only("status", "check_in_date", "check_out_date", "room_id", "total_price", "agency")
+                .only("status", "check_in_date", "check_out_date", "room_id", "total_price", "agency_id")
                 .first()
             )
             if old_instance:
@@ -240,7 +269,7 @@ class Reservation(models.Model):
                         or self.check_out_date != old_instance.check_out_date
                         or self.room_id != old_instance.room_id
                         or self.total_price != old_instance.total_price
-                        or self.agency != old_instance.agency
+                        or self.agency_id != old_instance.agency_id
                     ):
                         raise ValidationError(
                             "Tamamlanmış, iptal edilmiş veya No-show olmuş rezervasyonlar "

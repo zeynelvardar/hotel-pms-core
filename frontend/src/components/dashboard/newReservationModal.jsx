@@ -11,6 +11,7 @@
  * 6. Fiziksel Oda seçimini RoomAssignmentModal aracılığıyla DRY prensibine uygun yapar.
  * 7. Repeat Guest: 409 guest_identity_conflict geldiğinde kullanıcıya sorar; Evet ile
  *    mevcut misafiri bağlar (guest.id) ve bir kez yeniden gönderir, Hayır ile TCKN alanına döner.
+ * 8. Acenta: dinamik liste (AgencySelect). Acenta seçilmezse backend varsayılan acentayı atar.
  *
  * Not: Formdaki misafir verisi (e-posta/telefon dahil) rezervasyona özel kaydedilir;
  * ortak misafir profili güncellenmez.
@@ -27,6 +28,7 @@ import { isGuestIdentityConflict, getConflictGuest } from '../../utils/guestConf
 import { X, CheckCircle2, XCircle, Loader2, PlusCircle, Trash2, Info, DoorOpen } from 'lucide-react';
 import toast from 'react-hot-toast';
 import RoomAssignmentModal from './RoomAssignmentModal';
+import AgencySelect from './AgencySelect';
 
 // ============================================================================
 // 2. SABİTLER, YARDIMCI VE FABRİKA (FACTORY) ŞABLONLARI
@@ -102,6 +104,7 @@ const buildGuestPayload = (guest) => {
 };
 
 // Snapshot: submit anındaki form + misafir verisinin anlık kopyası (async çakışma akışı için).
+// Acenta boşsa alan hiç gönderilmez; backend varsayılan acentayı atar.
 const buildReservationPayload = ({ formData, mainGuest, extraGuests }) => {
     const extraGuestsPayload = extraGuests
         .map(buildGuestPayload)
@@ -112,7 +115,7 @@ const buildReservationPayload = ({ formData, mainGuest, extraGuests }) => {
         accompanying_guests: extraGuestsPayload,
         booked_room_type_id: formData.bookedRoomTypeId, // ZORUNLU
         room_id: formData.roomId || null,               // OPSİYONEL (FLOATING DESTEKLİ)
-        agency: formData.agency,
+        ...(formData.agency ? { agency: formData.agency } : {}), // Acenta PK (opsiyonel)
         check_in_date: formData.checkIn,
         check_out_date: formData.checkOut,
         total_price: formData.totalPrice ? formData.totalPrice : '0.00',
@@ -177,6 +180,21 @@ const warnLockedEdit = () =>
         duration: 4000,
     });
 
+// Yeni rezervasyon için başlangıç form durumu (açılışta ve sıfırlamada tek kaynak)
+const createInitialFormData = (initialRoomId) => {
+    const currentToday = new Date().toLocaleDateString('en-CA');
+    return {
+        checkIn: currentToday,
+        checkOut: getNextDay(currentToday),
+        bookedRoomTypeId: '',
+        roomId: initialRoomId ? String(initialRoomId) : '',
+        _displayRoomNumber: null,
+        agency: null,          // Acenta PK; null = backend varsayılanı
+        totalPrice: '',
+        notes: '',
+    };
+};
+
 // ============================================================================
 // 3. ANA BİLEŞEN (COMPONENT)
 // ============================================================================
@@ -187,16 +205,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     // ------------------------------------------------------------------------
     // 3.1. YEREL DURUMLAR (LOCAL STATES)
     // ------------------------------------------------------------------------
-    const [formData, setFormData] = useState({
-        checkIn: today,
-        checkOut: tomorrow,
-        bookedRoomTypeId: '',
-        roomId: initialRoomId ? String(initialRoomId) : '',
-        _displayRoomNumber: null,
-        agency: 'DIRECT',
-        totalPrice: '',
-        notes: ''
-    });
+    const [formData, setFormData] = useState(() => createInitialFormData(initialRoomId));
 
     const [mainGuest, setMainGuest] = useState(emptyGuest());
     const [extraGuests, setExtraGuests] = useState([]);
@@ -237,19 +246,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     // ------------------------------------------------------------------------
     useEffect(() => {
         if (isOpen) {
-            const currentToday = new Date().toLocaleDateString('en-CA');
-            const currentTomorrow = getNextDay(currentToday);
-
-            setFormData({
-                checkIn: currentToday,
-                checkOut: currentTomorrow,
-                bookedRoomTypeId: '',
-                roomId: initialRoomId ? String(initialRoomId) : '',
-                _displayRoomNumber: null,
-                agency: 'DIRECT',
-                totalPrice: '',
-                notes: '',
-            });
+            setFormData(createInitialFormData(initialRoomId));
             setMainGuest(emptyGuest());
             setExtraGuests([]);
             setIsRoomModalOpen(false);
@@ -348,6 +345,10 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     const handleFormChange = (e) => {
         const { name, value } = e.target;
         setFormData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleAgencyChange = (agencyId) => {
+        setFormData(prev => ({ ...prev, agency: agencyId }));
     };
 
     const handleMainGuestChange = (e) => {
@@ -584,20 +585,14 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                             <h3 className={SECTION_TITLE}>Konaklama Bilgileri</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
 
+                                {/* ACENTA (dinamik liste + yeni acenta ekleme) */}
                                 <div className="md:col-span-1">
                                     <label className={LABEL}>Acenta / Kanal</label>
-                                    <select name="agency" value={formData.agency} onChange={handleFormChange} className={FIELD_BASE}>
-                                        <option value="DIRECT">Münferit (Walk-in)</option>
-                                        <option value="BOOKING">Booking.com</option>
-                                        <option value="EXPEDIA">Expedia</option>
-                                        <option value="ETS">ETS Tur</option>
-                                        <option value="JOLLY">Jolly Tur</option>
-                                        <option value="TATILBUDUR">TatilBudur</option>
-                                        <option value="ODAMAX">Odamax</option>
-                                        <option value="CORAL">Coral Travel</option>
-                                        <option value="ANEX">Anex Tour</option>
-                                        <option value="CORPORATE">Kurumsal Şirket</option>
-                                    </select>
+                                    <AgencySelect
+                                        value={formData.agency}
+                                        onChange={handleAgencyChange}
+                                        disabled={createMutation.isPending}
+                                    />
                                 </div>
 
                                 <div className="md:col-span-1">

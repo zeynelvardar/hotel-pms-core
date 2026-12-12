@@ -32,6 +32,8 @@ const FIELD_LABELS = {
     phone: 'Telefon',
     total_price: 'Toplam Tutar',
     status: 'Rezervasyon Statüsü',
+    agency: 'Acenta',
+    name: 'Acenta Adı',
 };
 
 // Hata verisi ne şekilde gelirse gelsin (metin, liste, nesne, iç içe nesne)
@@ -208,11 +210,34 @@ export const useDashboardCounts = () => {
     });
 };
 
-export const useAgencyChoices = () => {
+// ==========================================
+// 2.1 ACENTA (AGENCY) HOOK'LARI
+// ==========================================
+
+// Aktif acentalar (dinamik liste). Yeni acenta eklenince önbellek yenilenir.
+export const useAgencies = () => {
     return useQuery({
-        queryKey: ['agencyChoices'],
-        queryFn: hotelService.getAgencyChoices,
+        queryKey: ['agencies'],
+        queryFn: hotelService.getAgencies,
         staleTime: 1000 * 60 * 60,
+    });
+};
+
+// Yeni acenta oluşturur. Başarıda oluşan kaydın (id, name) callback'e iletilir;
+// böylece çağıran form yeni acentayı otomatik seçebilir.
+export const useCreateAgency = (onSuccessCallBack) => {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: (name) => hotelService.createAgency(name),
+        onSuccess: (createdAgency) => {
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            toast.success(`"${createdAgency.name}" acentası eklendi.`);
+            if (onSuccessCallBack) onSuccessCallBack(createdAgency);
+        },
+        onError: (error) => {
+            toast.error(extractApiErrorMessage(error, 'Acenta eklenemedi.'));
+        },
     });
 };
 
