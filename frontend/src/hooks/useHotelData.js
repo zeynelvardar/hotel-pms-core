@@ -239,12 +239,12 @@ export const useCreateReservation = (onSuccessCallBack) => {
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
             toast.success("Rezervasyon başarıyla oluşturuldu.")
-            if (data?.guest_matched) {
-                toast(
-                    'Bu TC Kimlik no ile kayıtlı misafir daha önce konaklamış. Önceki bilgiler yeni rezervasyona aktarıldı.',
-                    { duration: 5000 }
-                );
-            }
+            if (data?.guest_matched || data?.accompanying_guests_matched) {
+                 toast(
+                     'Bu TC Kimlik no ile kayıtlı misafir daha önce konaklamış. Önceki bilgiler yeni rezervasyona aktarıldı.',
+                     { duration: 5000 }
+                 );
+             }
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {

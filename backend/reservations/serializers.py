@@ -125,6 +125,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
     Misafir verisi ortak profile DEĞİL, rezervasyonun snapshot alanlarına yazılır.
     """
     guest_matched: bool = False
+    accompanying_guests_matched: bool = False
     guest = GuestSummarySerializer(required=False)
     accompanying_guests = GuestSummarySerializer(many=True, required=False)
 
@@ -204,7 +205,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
 
     def _resolve_accompanying_guests(
         self, accompanying_data: list[dict[str, Any]], main_guest_id: int
-    ) -> list[tuple[Guest, dict[str, Any]]]:
+    ) -> tuple[list[tuple[Guest, dict[str, Any]]], bool]:
         """
         Ek misafirleri GuestService.resolve_guest ile çözer (profile yazmaz); ana misafirle aynı
         kayıtları ve listedeki mükerrerleri eler. Çakışmada indeks bilgisini ekleyip yeniden
@@ -212,22 +213,26 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         Dönüş: (profil, formdan gelen veri) çiftleri; snapshot servis katmanında üretilir.
         """
         unique: dict[int, tuple[Guest, dict[str, Any]]] = {}
+        accompanying_matched = False
 
         for index, acc_data in enumerate(accompanying_data):
             try:
-                guest, _ = GuestService.resolve_guest(acc_data)
+                guest, matched = GuestService.resolve_guest(acc_data)
             except GuestIdentityConflict as exc:
                 raise GuestIdentityConflict(
                     detail=f"accompanying_guests[{index}]: {exc.detail}",
                     existing_guest=exc.existing_guest,
                 ) from exc
+            # En az bir ek misafir mevcut profile eşleştiyse bayrağı aktif tut
+            if matched:
+                accompanying_matched = True
 
             # Ana misafirle aynı kayıt ve listedeki mükerrerler sessizce atlanır
             if guest.id == main_guest_id or guest.id in unique:
                 continue
             unique[guest.id] = (guest, dict(acc_data))
 
-        return list(unique.values())
+        return list(unique.values()), accompanying_matched
 
     # ------------------------------------------------------------------
     # Yazma işlemleri
@@ -235,6 +240,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data: dict[str, Any]) -> Reservation:
+        self.accompanying_guests_matched = False
         guest_data = validated_data.pop("guest", None)
         accompanying_data = validated_data.pop("accompanying_guests", None) or []
 
@@ -250,14 +256,19 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         reservation = super().create(validated_data)
 
         if accompanying_data:
+            resolved_accompanying, accompanying_matched = self._resolve_accompanying_guests(
+                accompanying_data, main_guest.id
+            )
+            self.accompanying_guests_matched = accompanying_matched
             ReservationGuestSnapshotService.replace_accompanying(
-                reservation, self._resolve_accompanying_guests(accompanying_data, main_guest.id)
+                reservation, resolved_accompanying
             )
 
         return reservation
 
     @transaction.atomic
     def update(self, instance: Reservation, validated_data: dict[str, Any]) -> Reservation:
+        self.accompanying_guests_matched = False
         guest_data = validated_data.pop("guest", None)
         # None: alan gönderilmedi (dokunma). []: tüm ek misafirleri temizle.
         accompanying_data = validated_data.pop("accompanying_guests", None)
@@ -277,8 +288,12 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         reservation = super().update(instance, validated_data)
 
         if accompanying_data is not None:
+            resolved_accompanying, accompanying_matched = self._resolve_accompanying_guests(
+                accompanying_data, main_guest.id
+            )
+            self.accompanying_guests_matched = accompanying_matched
             ReservationGuestSnapshotService.replace_accompanying(
-                reservation, self._resolve_accompanying_guests(accompanying_data, main_guest.id)
+                reservation, resolved_accompanying
             )
 
         return reservation
@@ -292,4 +307,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
             for link in instance.accompanying_links.select_related("guest").order_by("id")
         ]
         data["guest_matched"] = bool(getattr(self, "guest_matched", False))
+        data["accompanying_guests_matched"] = bool(
+            getattr(self, "accompanying_guests_matched", False)
+        )
         return data
