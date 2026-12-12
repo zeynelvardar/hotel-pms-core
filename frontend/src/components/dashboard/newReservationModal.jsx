@@ -123,11 +123,15 @@ const buildReservationPayload = ({ formData, mainGuest, extraGuests }) => {
 // Backend çakışan satırı belirtmiyor; maskeli TCKN'nin son hanelerini (***456) eşleştiriyoruz.
 // Eşleşme yoksa ana misafir varsayılır.
 const findConflictTarget = ({ mainGuest, extraGuests }, existing) => {
-    const lastDigits = (existing.tc_no ?? '').replace(/\*/g, '');
+    const lastDigits = (existing.tc_no ?? existing.passport_no ?? '')
+        .replace(/\*/g, '')
+        .trim()
+        .toUpperCase();
+
     const matches = (guest) =>
         Boolean(lastDigits) &&
-        guest.identityType === 'tc' &&
-        guest.identityNumber.trim().endsWith(lastDigits);
+        Boolean(guest?.identityNumber) &&
+        guest.identityNumber.trim().toUpperCase().endsWith(lastDigits);
 
     if (matches(mainGuest)) return MAIN_KEY;
     const extraIndex = extraGuests.findIndex(matches);

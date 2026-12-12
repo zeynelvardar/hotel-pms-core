@@ -64,7 +64,7 @@ class GuestSummarySerializer(serializers.ModelSerializer):
                 "allow_null": True,
                 "validators": [],  
             },
-            "passport_no": {"required": False, "allow_blank": True, "allow_null": True},
+            "passport_no": {"required": False, "allow_blank": True, "allow_null": True, "validators": [],},
             "birth_date": {"required": False, "allow_null": True},
             "gender": {"required": False, "allow_blank": True, "allow_null": True},
         }
