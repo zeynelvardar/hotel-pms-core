@@ -12,7 +12,7 @@ import toast from 'react-hot-toast';
 import { Plus, Check, X, Loader2 } from 'lucide-react';
 import { useAgencies, useCreateAgency } from '../../hooks/useHotelData';
 
-const SELECT_CLASS = 'h-10 w-full rounded-lg border border-control bg-surface px-3 text-sm text-ink outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-sunken disabled:text-ink-soft disabled:border-line';
+const SELECT_CLASS = 'h-10 w-full rounded-lg border border-control bg-surface px-3 text-sm text-ink outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-sunken disabled:border-line';
 const INPUT_CLASS = 'h-10 w-full min-w-0 flex-1 rounded-lg border border-control bg-surface px-3 text-sm text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-sunken';
 const ICON_BTN = 'inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink transition duration-150 motion-reduce:transition-none hover:bg-sunken disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 disabled:border-transparent cursor-pointer';
 const ICON_BTN_PRIMARY = 'inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-ink text-paper-50 transition duration-150 motion-reduce:transition-none hover:bg-paper-800 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer';
@@ -24,7 +24,7 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
     const { data: agencies, isLoading } = useAgencies();
 
     const [isAdding, setIsAdding] = useState(false);
-    const [draftName, setDraftName] = useState('');
+    const [draftName, setDraftName] = useState(''); // yeni eklenen acentanın metin kutusundaki metin
 
     // Oluşturma başarılıysa yeni acentayı otomatik seç ve ekleme satırını kapat
     const createMutation = useCreateAgency((createdAgency) => {
@@ -33,26 +33,27 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
         setDraftName('');
     });
 
-    const selectedId = value ?? '';
-    // Seçili acenta aktif listede yoksa (ör. sonradan pasife alındı) yine de gösterilir
+    const selectedId = value ?? ''; // default değer boş gelirse empty string döner
+
+    // Seçili acenta aktif listede yoksa (ör. sonradan pasife alındı) yine de gösterilir.
     const isUnlisted = Boolean(selectedId) && !agencies?.some((agency) => agency.id === selectedId);
 
-    const handleSelectChange = (e) => {
+    const handleSelectChange = (e) => { // seçilen verinin gönderimini yönetir.
         const raw = e.target.value;
         onChange(raw === '' ? null : Number(raw));
     };
 
-    const openAdd = () => {
+    const openAdd = () => { // '+' butonuna bastığımızda ekleme modunu açar
         setDraftName('');
         setIsAdding(true);
     };
 
-    const cancelAdd = () => {
+    const cancelAdd = () => { // 'X' butonuna bastığımızda çağırırız, metin kutusunu temizler ve kapatır.
         setDraftName('');
         setIsAdding(false);
     };
 
-    const submitAdd = () => {
+    const submitAdd = () => { // onay '✓' butonuna bastığımızda çağırırız.
         if (createMutation.isPending) return;
         const normalized = draftName.trim().replace(/\s+/g, ' ');
         if (normalized.length < MIN_NAME_LENGTH) {
@@ -64,7 +65,6 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
 
     const handleAddKeyDown = (e) => {
         if (e.key === 'Enter') {
-            // Üst formun yanlışlıkla submit olmasını engeller
             e.preventDefault();
             submitAdd();
         } else if (e.key === 'Escape') {
@@ -146,7 +146,7 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                 <Plus size={16} strokeWidth={1.75} />
             </button>
         </div>
-    );
+    );  
 };
 
 export default AgencySelect;
