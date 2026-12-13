@@ -2,7 +2,7 @@
 
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { LayoutDashboard, Users, BedDouble, BarChart3, LogOut } from 'lucide-react';
+import { LayoutDashboard, BedDouble, BarChart3, LogOut } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 
 // DRY Prensibi: Sidebar menüsü ve üst sayfa başlığı tek merkezden yönetilir
@@ -10,7 +10,6 @@ const NAV_ITEMS = [
   { to: '/', label: 'Front Desk', title: 'Operasyon Ekranı', icon: LayoutDashboard, end: true },
   { to: '/rack', label: 'Room Rack', title: 'Oda Durum Panosu (Room Rack)', icon: BedDouble },
   { to: '/forecast', label: 'Forecast', title: 'Doluluk Tahmini (Forecast)', icon: BarChart3 },
-  { to: '/guests', label: 'Misafirler', title: 'Misafir Yönetimi', icon: Users },
 ];
 
 const MainLayout = () => {
