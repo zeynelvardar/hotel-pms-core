@@ -1,4 +1,4 @@
-# Projedeki birden fazla servisin (dbase, backend, frontend)
+# Projedeki birden fazla servisin (dbase, backend, frontend, redis)
 # hangi imajlarla, hangi portlarla, hangi ağlar ve ayarlar üzerinden
 # çalışacağını tek bir merkezden tanımlayan ve birlikte ayağa kaldıran
 # orkestrasyon konfigürasyon dosyasıdır.
@@ -29,6 +29,23 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: pms_redis_cache
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - pms_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -45,6 +62,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - pms_network
     environment:
@@ -53,6 +72,7 @@ services:
       PYTHONIOENCODING: "utf-8"
       LANG: "C.UTF-8"
       LC_ALL: "C.UTF-8"
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/1}
 
   frontend:
     build:
@@ -74,6 +94,8 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  redis_data:
     driver: local
   frontend_node_modules:
     driver: local
