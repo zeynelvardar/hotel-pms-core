@@ -48,7 +48,7 @@ class ReservationConcurrencyTests(TestCase):
             room_type=self.room_type,
             floor=1,
         )
-        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
+        self.agency, _ = Agency.objects.get_or_create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
     def test_floating_reservation_creation(self) -> None:
@@ -182,7 +182,7 @@ class ReservationDashBoardApiTests(APITestCase):
         )
         self.room_type = RoomType.objects.create(name="Std", code="STD", base_price=100)
         self.room = Room.objects.create(room_number="101", room_type=self.room_type, floor=1)
-        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
+        self.agency, _ = Agency.objects.get_or_create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
         Reservation.objects.create(
@@ -260,7 +260,7 @@ class ReservationActionApiTests(APITestCase):
         self.room_type = RoomType.objects.create(name="Suite", code="SUT", base_price=2000)
         self.room = Room.objects.create(room_number="201", room_type=self.room_type, floor=2)
         self.room_alt = Room.objects.create(room_number="202", room_type=self.room_type, floor=2)
-        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
+        self.agency, _ = Agency.objects.get_or_create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
         self.client.force_authenticate(user=self.receptionist)
@@ -412,7 +412,7 @@ class ReservationGuestApiTests(APITestCase):
         )
         self.room_type = RoomType.objects.create(name="Standard", code="STD", base_price=1000)
         self.room = Room.objects.create(room_number="301", room_type=self.room_type, floor=3)
-        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
+        self.agency, _ = Agency.objects.get_or_create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
         self.client.force_authenticate(user=self.receptionist)
@@ -782,7 +782,7 @@ class ConcurrentGuestCreationTests(TransactionTestCase):
             role=UserRole.RECEPTION,
         )
         self.room_type = RoomType.objects.create(name="Concurrent Room", code="CNK", base_price=1200)
-        self.agency = Agency.objects.create(name="Münferit (Walk-in)")
+        self.agency, _ = Agency.objects.get_or_create(name="Münferit (Walk-in)")
         self.system_date = HotelSettings.get_current_date()
 
     def _send_create_request(self, offset: int) -> int:
@@ -846,11 +846,12 @@ class AgencyModelTests(TestCase):
     def test_get_default_prefers_active_walk_in(self) -> None:
         """Varsayılan acenta aktif 'Münferit (Walk-in)' kaydıdır."""
         Agency.objects.create(name="Expedia")
-        walk_in = Agency.objects.create(name=Agency.WALK_IN_NAME)
+        walk_in, _ = Agency.objects.get_or_create(name=Agency.WALK_IN_NAME)
         self.assertEqual(Agency.get_default(), walk_in)
 
     def test_get_default_falls_back_to_first_active_when_walk_in_missing(self) -> None:
         """Walk-in yoksa ilk aktif acenta varsayılan olur; pasif acenta seçilmez."""
+        Agency.objects.filter(name__iexact=Agency.WALK_IN_NAME).delete()
         Agency.objects.create(name="Pasif Acenta", is_active=False)
         first_active = Agency.objects.create(name="Expedia")
         self.assertEqual(Agency.get_default(), first_active)
@@ -905,7 +906,7 @@ class AgencyApiTests(APITestCase):
     def test_reservation_without_agency_gets_default(self) -> None:
         """Rezervasyonda acenta verilmezse varsayılan acenta atanmalıdır."""
         room_type = RoomType.objects.create(name="Default", code="DEF", base_price=500)
-        walk_in = Agency.objects.create(name=Agency.WALK_IN_NAME)
+        walk_in, _ = Agency.objects.get_or_create(name=Agency.WALK_IN_NAME)
         guest = Guest.objects.create(first_name="Varsayılan", last_name="Acenta", passport_no="DEFAG1")
         payload = {
             "guest": {"first_name": "Varsayılan", "last_name": "Acenta", "passport_no": "DEFAG1"},

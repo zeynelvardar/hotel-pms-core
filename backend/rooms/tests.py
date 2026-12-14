@@ -3,19 +3,20 @@ Rooms ve RoomType API uç noktaları için rol tabanlı yetkilendirme (RBAC),
 Room Rack (BFF) ve CRUD operasyonlarını doğrulayan entegrasyon testleri.
 """
 
-from datetime import timedelta
-from django.utils import timezone
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, cast
+
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.test import APIClient, APITestCase
+
 from accounts.models import User, UserRole
-from rooms.models import Room, RoomStatus, RoomType
-from reservations.models import Reservation, ReservationStatus
 from guests.models import Guest
+from reservations.models import Agency, Reservation, ReservationStatus
+from rooms.models import Room, RoomStatus, RoomType
 
 
 class RoomsApiTestCase(APITestCase):
@@ -141,6 +142,7 @@ class RoomsApiTestCase(APITestCase):
     def test_room_rack_api_returns_grouped_data_without_n_plus_one(self) -> None:
         """Room Rack API'nin katlara göre gruplandığı ve max 2 SQL sorgusu attığı doğrulanır."""
         today = timezone.localdate()
+        agency, _ = Agency.objects.get_or_create(name=Agency.WALK_IN_NAME)
         guest = Guest.objects.create(
             first_name="Rack",
             last_name="Tester",
@@ -155,6 +157,7 @@ class RoomsApiTestCase(APITestCase):
             check_out_date=today + timedelta(days=1),
             total_price=Decimal("100.00"),
             status=ReservationStatus.IN_HOUSE,
+            agency=agency,
         )
 
         self.client.force_authenticate(user=self.reception_user)
