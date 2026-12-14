@@ -92,7 +92,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 AUTH_USER_MODEL = 'accounts.User'
 
-LANGUAGE_CODE = 'tr-tr'
+LANGUAGE_CODE = 'en-us'
 TIME_ZONE = os.getenv("TIME_ZONE", "Europe/Istanbul")
 USE_I18N = True
 USE_TZ = True
