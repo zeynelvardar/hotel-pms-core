@@ -7,7 +7,7 @@ from core.exceptions import GuestIdentityConflict
 
 class GuestService:
 
-    @staticmethod  # gelen tckn-passport bilgisini standardize eder.
+    @staticmethod  # Standardizes the incoming TCKN/passport value.
     def normalize_identifier(value: Optional[str]) -> Optional[str]:
         if not value:
             return None
@@ -22,7 +22,7 @@ class GuestService:
 
     @staticmethod
     def check_name_match(db_value: str, incoming_value: str) -> bool:
-        """Türkçe karakter duyarlı basit ad/soyad eşleşmesi"""
+        """Simple first/last name matching that accounts for Turkish characters"""
         if not db_value or not incoming_value:
             return True
 
@@ -43,7 +43,7 @@ class GuestService:
     def _find_by_identity(
         cls, tc_no: Optional[str], passport_no: Optional[str], lock: bool = False
     ) -> Optional[Guest]:
-        """TCKN öncelikli, yoksa pasaport ile kayıt arar. lock=True ise satırı kilitler."""
+        """Looks up by TCKN first, otherwise by passport. lock=True locks the row."""
         queryset = Guest.objects.select_for_update() if lock else Guest.objects
         if tc_no:
             return queryset.filter(tc_no=tc_no).first()
@@ -53,7 +53,7 @@ class GuestService:
 
     @classmethod
     def _assert_identity_match(cls, existing_guest: Guest, guest_data: Dict[str, Any]) -> None:
-        """Bulunan kaydın isim bilgisi gelen veriyle uyuşmuyorsa 409 fırlatır."""
+        """Raises 409 if the found record's name does not match the incoming data."""
         name_matches = (
             cls.check_name_match(existing_guest.first_name, guest_data.get("first_name"))
             and cls.check_name_match(existing_guest.last_name, guest_data.get("last_name"))
@@ -63,7 +63,7 @@ class GuestService:
 
         masked_tc = cls.mask_identifier(existing_guest.tc_no or existing_guest.passport_no)
         raise GuestIdentityConflict(
-            detail="Bu kimlik numarası başka bir misafire ait.",
+            detail="This identity number belongs to another guest.",
             existing_guest={
                 "id": existing_guest.id,
                 "first_name": existing_guest.first_name,
@@ -76,19 +76,19 @@ class GuestService:
     @transaction.atomic
     def resolve_guest(cls, guest_data: Dict[str, Any]) -> tuple[Guest, bool]:
         """
-        Misafiri çözer (mevcut kaydı asla güncellemez):
-        - id varsa ve kimlik (TCKN/pasaport) uyuşuyorsa kaydı döndürür.
-        - TCKN / Pasaport ile bulunursa isim kontrolü yapar; uyuşmazlıkta 409 fırlatır.
-        - Yoksa race-condition korumalı yeni kayıt açar.
+        Resolves a guest (never updates an existing record):
+        - If id is given and the identity (TCKN/passport) matches, returns that record.
+        - If found by TCKN / passport, checks the name; raises 409 on mismatch.
+        - Otherwise creates a new record with race-condition protection.
         """
         if not guest_data:
-            raise ValueError("Misafir verisi boş olamaz.")
+            raise ValueError("Guest data cannot be empty.")
 
         guest_id = guest_data.get("id")
         tc_no = cls.normalize_identifier(guest_data.get("tc_no"))
         passport_no = cls.normalize_identifier(guest_data.get("passport_no"))
 
-        # 1. ID ile arama: kimlik de uyuşuyorsa doğrudan döndür
+        # 1. Lookup by ID: return directly if the identity also matches
         if guest_id:
             by_id = Guest.objects.select_for_update().filter(id=guest_id).first()
             if by_id:
@@ -99,13 +99,13 @@ class GuestService:
                 if not conflicting_tc and not conflicting_passport:
                     return by_id, True
 
-        # 2. Kimlik ile arama (satır kilidi ile race condition koruması)
+        # 2. Lookup by identity (row lock for race-condition protection)
         existing_guest = cls._find_by_identity(tc_no, passport_no, lock=True)
         if existing_guest:
             cls._assert_identity_match(existing_guest, guest_data)
             return existing_guest, True
 
-        # 3. Kayıt yok: yeni oluştur; eşzamanlı insert çakışırsa mevcut kaydı dene
+        # 3. No record found: create a new one; if a concurrent insert conflicts, retry lookup of the existing record
         try:
             with transaction.atomic():
                 created_guest = Guest.objects.create(
@@ -120,7 +120,7 @@ class GuestService:
                 )
                 return created_guest, False
         except IntegrityError:
-            # Başka bir istek aynı kimlikle kayıt açmış olabilir; aynı isim kuralı uygulanır.
+            # Another request may have created a record with the same identity; the same name rule applies.
             existing_guest = cls._find_by_identity(tc_no, passport_no)
             if existing_guest:
                 cls._assert_identity_match(existing_guest, guest_data)

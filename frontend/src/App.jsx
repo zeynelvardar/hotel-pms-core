@@ -1,8 +1,8 @@
 /**
-- App.jsx: Merkezi kimlik yönetimi (auth), oturum durumu, JWT token, kullanıcı rolü,
-- login-logout işlemlerini yürütür.
-- (SPA Navigation Mantığı),
-- Public rota ve korumalı rota olarak ayrımı yapar. (login=public)
+- App.jsx: Centralized authentication, session state, JWT token, user role,
+- and login/logout handling.
+- (SPA navigation logic),
+- Separates public routes from protected routes. (login = public)
  */
 
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
@@ -22,7 +22,7 @@ function App() {
           {/* Public Route */}
           <Route path="/login" element={<Login />} />
 
-          {/* Protected Routes (Main Layout içindekiler) */}
+          {/* Protected Routes (nested under Main Layout) */}
           <Route element={<ProtectedRoute />}>
             <Route element={<MainLayout />}>
               <Route path="/" element={<Dashboard />} />

@@ -1,26 +1,26 @@
 """
-Sorumluluk & Mimari:
-Bu dosya, PMS sisteminin Rezervasyon API Controller (View) katmanıdır.
-Katman yalnızca Frontend ile okuma ('selectors.py') ve yazma ('services.py')
-katmanları arasında ince bir HTTP köprüsü görevi görür:
+Responsibility & Architecture:
+This file is the Reservation API Controller (View) layer of the PMS system.
+This layer acts only as a thin HTTP bridge between the frontend and the read ('selectors.py')
+and write ('services.py') layers:
 
-- HTTP İstek, Yetki ve Serializasyon Yönetimi
-  - Gelen istekleri karşılar, JWT/Oturum izinlerini denetler.
-  - Aksiyon tipine göre dinamik serializer seçimi yapar.
+- HTTP request, permission and serialization management
+  - Receives incoming requests and checks JWT/session permissions.
+  - Selects the serializer dynamically based on the action type.
 
-- Operasyonel Dashboard ve Raporlama Uçları (GET)
-  - Tekil dinamik liste ('dashboard/'), 4'lü operasyon sayacı ('dashboard/counts/'),
-    doluluk tahmini ('forecast/') ve sistem günü.
+- Operational Dashboard and Reporting Endpoints (GET)
+  - Single dynamic list ('dashboard/'), 4-tab operations counter ('dashboard/counts/'),
+    occupancy forecast ('forecast/') and the system date.
 
-- Acenta Yönetimi (AgencyViewSet)
-  - Aktif acentaların listesi (GET /agencies/) ve yeni acenta oluşturma (POST /agencies/).
+- Agency Management (AgencyViewSet)
+  - List of active agencies (GET /agencies/) and creation of a new agency (POST /agencies/).
 
-- Durum Değişiklikleri (POST / RPC Aksiyonları)
-  - Check-in, Check-out, İptal ve Gün Sonu (Night Audit) operasyonlarını yönetir.
+- Status Changes (POST / RPC Actions)
+  - Manages check-in, check-out, cancellation and Night Audit operations.
 
-- Rezervasyona Özel Misafir Düzenleme (PATCH)
-  - 'guest/' ve 'accompanying-guests/{guest_id}/' uçları yalnızca bu rezervasyonun
-    snapshot verisini değiştirir; ortak Guest profiline ASLA yazmaz.
+- Reservation-Specific Guest Editing (PATCH)
+  - The 'guest/' and 'accompanying-guests/{guest_id}/' endpoints change only this reservation's
+    snapshot data; they NEVER write to the shared Guest profile.
 """
 
 import calendar
@@ -62,9 +62,9 @@ class AgencyViewSet(
     viewsets.GenericViewSet,
 ):
     """
-    Dinamik acenta uçları:
-    - GET  /api/agencies/ : Aktif acentalar (ad sırasına göre, sayfalamasız)
-    - POST /api/agencies/ : Yeni acenta oluşturur (aynı isim için 400 döner)
+    Dynamic agency endpoints:
+    - GET  /api/agencies/ : Active agencies (sorted by name, no pagination)
+    - POST /api/agencies/ : Creates a new agency (returns 400 for a duplicate name)
     """
     permission_classes = [IsReceptionOrAdmin]
     serializer_class = AgencySerializer
@@ -76,9 +76,8 @@ class AgencyViewSet(
 
 class ReservationViewSet(viewsets.ModelViewSet):
     """
-    Rezervasyon temel CRUD, tekil Operasyon Panosu (Dashboard) ve RPC Action uçları.
-    SoC prensibi gereği okuma sorguları 'selectors.py', yazma iş mantıkları 'services.py'
-    katmanlarında tutulur.
+    Reservation base CRUD, the single Operations Dashboard endpoint and RPC action endpoints.
+    Following SoC: read queries live in 'selectors.py' and write business logic in 'services.py'.
     """
     permission_classes = [IsReceptionOrAdmin]
     pagination_class = StandardResultsSetPagination
@@ -89,17 +88,17 @@ class ReservationViewSet(viewsets.ModelViewSet):
         return DashboardReservationSerializer
 
     def get_queryset(self) -> QuerySet[Reservation]:
-        # N+1 korumalı temel sorgu selectors.py üzerinden tek kaynaktan (DRY) beslenir.
+        # The N+1-protected base query is fed from a single source (DRY) in selectors.py.
         return ReservationDashboardSelector.get_base_queryset().order_by("check_in_date", "id")
 
     # ==========================================
-    # --- GET: OPERASYON PANOSU & RAPORLAMA ---
+    # --- GET: OPERATIONS DASHBOARD & REPORTING ---
     # ==========================================
 
     @action(detail=False, methods=["get"], url_path="dashboard")
     def dashboard(self, request: Request) -> Response:
         """
-        Tekil Operasyon Panosu uç noktası:
+        Single Operations Dashboard endpoint:
         GET /api/reservations/dashboard/?tab=arrivals&page=1&page_size=100&guest=...&ordering=...
         """
         try:
@@ -121,8 +120,8 @@ class ReservationViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="dashboard/counts")
     def dashboard_counts(self, request: Request) -> Response:
         """
-        Yalnızca 4 günlük ön büro operasyon sekmesinin (arrivals, arrived-today,
-        in-house, departures) anlık kayıt sayılarını tek SQL sorgusuyla döner.
+        Returns, in a single SQL query, the live record counts of only the 4 daily front-desk
+        operational tabs (arrivals, arrived-today, in-house, departures).
         """
         counts = DashboardCountSelector.get_operational_counts()
         return Response(counts, status=status.HTTP_200_OK)
@@ -130,8 +129,8 @@ class ReservationViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="forecast")
     def occupancy_forecast(self, request: Request) -> Response:
         """
-        Otelin günlük doluluk oranını ve oda sayılarını döner.
-        Parametre gönderilmezse otel sistem ayının başından sonuna kadar hesaplar.
+        Returns the hotel's daily occupancy rate and room counts.
+        If no parameters are sent, it calculates from the start to the end of the hotel's system month.
         """
         system_date = HotelSettings.get_current_date()
         last_day_of_month = calendar.monthrange(system_date.year, system_date.month)[1]
@@ -142,7 +141,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
 
         if room_type_id is not None and not str(room_type_id).isdigit():
             return Response(
-                {"detail": "Geçersiz oda tipi parametresi (room_type_id sayısal olmalıdır.)"},
+                {"detail": "Invalid room type parameter (room_type_id must be numeric)."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
@@ -160,7 +159,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
         return Response({"system_date": HotelSettings.get_current_date()}, status=status.HTTP_200_OK)
 
     # ==========================================
-    # --- POST: SİSTEM VE RPC ACTION UÇLARI ---
+    # --- POST: SYSTEM AND RPC ACTION ENDPOINTS ---
     # ==========================================
 
     @action(detail=False, methods=["post"], url_path="night-audit")
@@ -169,7 +168,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
             result = NightAuditService.execute_end_of_day()
             return Response(
                 {
-                    "message": "Gün sonu işlemi başarıyla tamamlandı.",
+                    "message": "Night audit completed successfully.",
                     "new_system_date": result["new_system_date"],
                     "no_shows_processed": result["no_shows_processed"],
                 },
@@ -179,7 +178,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
             raise
 
         except Exception:
-            return Response({"error": "Gün sonu işlemi sırasında beklenmeyen bir hata oluştu."}, status=500)
+            return Response({"error": "An unexpected error occurred during the night audit."}, status=500)
 
     def _execute_service_action(
         self,
@@ -215,20 +214,20 @@ class ReservationViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="accompanying-guests", url_name="accompanying-guests")
     def add_accompanying_guest(self, request: Request, pk: Optional[str] = None) -> Response:
         """
-        Rezervasyona yeni ek misafir ekler.
+        Adds a new accompanying guest to the reservation.
         POST /api/reservations/{id}/accompanying-guests/
         """
-        # 1. Gelen veriyi GuestSummarySerializer ile TCKN/Passport kurallarına göre doğrula
+        # 1. Validate the incoming data against TCKN/passport rules with GuestSummarySerializer
         serializer = GuestSummarySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         try:
-            # 2. Servis katmanından güvenli, atomik ek misafir ekleme operasyonunu çalıştırır
+            # 2. Runs the safe, atomic accompanying guest addition operation from the service layer
             updated_reservation = ReservationGuestService.add_accompanying_guest(
                 reservation_id=pk,
                 guest_data=serializer.validated_data
             )
-            # 3. Sonucu DashboardReservationSerializer ile taze ve eksiksiz olarak 201 statüsüyle dön
+            # 3. Returns the fresh and complete result with DashboardReservationSerializer as 201
             response_serializer = DashboardReservationSerializer(updated_reservation)
             return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
@@ -236,22 +235,22 @@ class ReservationViewSet(viewsets.ModelViewSet):
             error_data = exc.message_dict if hasattr(exc, "message_dict") else {"detail": list(exc)}
             return Response(error_data, status=status.HTTP_400_BAD_REQUEST)
         except APIException:
-            # GuestIdentityConflict (409), DRF ValidationError (400), NotFound (404) olduğu gibi iletilir.
+            # GuestIdentityConflict (409), DRF ValidationError (400) and NotFound (404) are passed through as-is.
             raise
         except Exception as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     # ==========================================================
-    # --- PATCH: REZERVASYONA ÖZEL MİSAFİR DÜZENLEME (SNAPSHOT) ---
+    # --- PATCH: RESERVATION-SPECIFIC GUEST EDITING (SNAPSHOT) ---
     # ==========================================================
 
     @action(detail=True, methods=["patch"], url_path="guest", url_name="guest")
     def update_main_guest(self, request: Request, pk: Optional[str] = None) -> Response:
         """
-        Ana misafirin YALNIZCA bu rezervasyona özel verisini günceller.
+        Updates ONLY this reservation's data for the main guest.
         PATCH /api/reservations/{id}/guest/
-        Ortak Guest profili ve diğer rezervasyonlar etkilenmez. Kimlik (TCKN/pasaport)
-        değişirse farklı bir profil çözülür; isim uyuşmazlığında 409 döner.
+        The shared Guest profile and other reservations are not affected. If the identity (TCKN/passport)
+        changes, a different profile is resolved; a name mismatch returns 409.
         """
         serializer = ReservationGuestEditSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -276,9 +275,9 @@ class ReservationViewSet(viewsets.ModelViewSet):
         self, request: Request, pk: Optional[str] = None, guest_id: Optional[str] = None
     ) -> Response:
         """
-        Bir ek misafirin YALNIZCA bu rezervasyona özel verisini günceller.
+        Updates ONLY this reservation's data for one accompanying guest.
         PATCH /api/reservations/{id}/accompanying-guests/{guest_id}/
-        guest_id, ortak profilin id'sidir (okuma çıktısındaki guest.id ile aynı).
+        guest_id is the id of the shared profile (same as guest.id in the read output).
         """
         serializer = ReservationGuestEditSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

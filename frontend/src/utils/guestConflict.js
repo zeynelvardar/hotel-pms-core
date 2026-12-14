@@ -1,6 +1,6 @@
 /**
- * Repeat Guest kimlik çakışması (HTTP 409) yardımcıları.
- * Backend sözleşmesi: { errors: { code: "guest_identity_conflict", existing_guest: { id, first_name, last_name, tc_no } } }
+ * Repeat guest identity conflict (HTTP 409) helpers.
+ * Backend contract:{ errors: { code: "guest_identity_conflict", existing_guest: { id, first_name, last_name, tc_no } } }
  */
 
 export const GUEST_IDENTITY_CONFLICT_CODE = 'guest_identity_conflict';

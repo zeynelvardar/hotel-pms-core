@@ -9,14 +9,14 @@ from .models import User
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     """
-    JWT Access Token içerisine kullanıcı rol ve profil bilgilerini enjekte eden serializer.
+    Serializer that injects the user's role and profile information into the JWT access token.
     """
 
     @classmethod
     def get_token(cls, user: User) -> Token:
         token = super().get_token(user)
 
-        # Custom Claims (JWT Payload içine gömülen alanlar)
+        # Custom claims (fields embedded in the JWT payload)
         token["username"] = user.username
         token["email"] = user.email
         token["role"] = user.role
@@ -29,10 +29,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs: Dict[str, Any]) -> Dict[str, Any]:
         data: Dict[str, Any] = cast(Dict[str, Any], super().validate(attrs))
 
-        # Pylance için self.user nesnesinin User tipinde ve dolu olduğunu bildiriyoruz
+        # Tell Pylance that self.user is a populated User instance
         user = cast(User, self.user)
 
-        # Login response body içine kullanıcı bilgilerini dön
+        # Return user information in the login response body
         data["user"] = {
             "id": user.pk,
             "username": user.username,
@@ -45,7 +45,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """Kullanıcı detaylarını ve profilini döndüren serializer."""
+    """Serializer that returns user details and profile."""
 
     class Meta:
         model = User

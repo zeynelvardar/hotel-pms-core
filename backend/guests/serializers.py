@@ -5,7 +5,7 @@ from .validators import validate_tckn
 from core.exceptions import GuestIdentityConflict
 
 class GuestReservationHistorySerializer(serializers.ModelSerializer):
-    """Misafir profili içinde gösterilecek hafifletilmiş geçmiş konaklama özeti."""
+    """Lightweight past stay summary displayed within a guest profile."""
     room_number = serializers.CharField(source="room.room_number", read_only=True, allow_null=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     agency_display = serializers.CharField(source="get_agency_display", read_only=True)
@@ -27,8 +27,8 @@ class GuestReservationHistorySerializer(serializers.ModelSerializer):
 
 class GuestSummarySerializer(serializers.ModelSerializer):
     """
-    Rezervasyon listeleme (Dashboard) ve nested CRUD işlemleri için N+1 korumalı
-    hafif misafir profili serializer'ı. Geçmiş konaklama sorgusu tetiklemez.
+    Lightweight guest profile serializer with N+1 protection, used for reservation
+    listing (Dashboard) and nested CRUD operations. Does not trigger a past stays query.
     """
     gender_display = serializers.CharField(source="get_gender_display", read_only=True)
     tc_no = serializers.CharField(
@@ -55,7 +55,7 @@ class GuestSummarySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        # Nested update işlemlerinde DRF'in ID ve default unique validator zorunluluklarını yönetmek için.
+        # Handles DRF's ID and default unique validator requirements during nested updates.
         extra_kwargs = {
             "id": {"read_only": False, "required": False},
             "tc_no": {
@@ -89,7 +89,7 @@ class GuestSummarySerializer(serializers.ModelSerializer):
     def to_internal_value(self, data):
         if isinstance(data, dict):
             mutable_data = data.copy()
-            # Boş string gelen opsiyonel alanları güvenle None yapıyoruz
+            # Safely convert empty-string optional fields to None
             for field in ["birth_date", "tc_no", "passport_no", "phone", "email"]:
                 if mutable_data.get(field) == "":
                     mutable_data[field] = None
@@ -99,9 +99,9 @@ class GuestSummarySerializer(serializers.ModelSerializer):
 
 class GuestSerializer(GuestSummarySerializer):
     """
-    Misafir CRM Detay ve Listeleme Serializer'ı (/api/guests/).
-    - total_stays: Veritabanında Count() ile hesaplanan toplam konaklama sayısı.
-    - reservations: GuestViewSet üzerinde Prefetch ile çekilen geçmiş konaklamalar.
+    Guest CRM detail and list serializer (/api/guests/).
+    - total_stays: Total stay count calculated in the database with Count().
+    - reservations: Past stays fetched via Prefetch on GuestViewSet.
     """
     total_stays = serializers.IntegerField(read_only=True, default=0)
     reservations = GuestReservationHistorySerializer(many=True, read_only=True)

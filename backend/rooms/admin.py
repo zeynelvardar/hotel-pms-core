@@ -1,5 +1,5 @@
-# Django Admin panelinde Room ve RoomType modellerini liste, 
-# arama ve filtreleme özellikleriyle yönetilebilir hale getiren konfigürasyon dosyası.
+# Configuration that makes the Room and RoomType models manageable in the
+# Django Admin panel with list, search and filter features.
 
 from django.contrib import admin
 from .models import RoomType, Room

@@ -1,12 +1,12 @@
 /**
- * Login İşlemini Yönetir (Login.jsx'deki formlardan veri buraya gelir.)
+ * Handles the login operation (data from the forms in Login.jsx arrives here).
  *
- * authService.js Kimlik doğrulama (authentication) işlemlerini tek bir
- * merkezde yöneten Service katmanı modülüdür.
+ * authService.js is the service-layer module that centralizes
+ * authentication operations.
  *
- * Ağ trafiğini yönetir: Backend'deki Django API ENDPOINT'lere ağ isteği atar.
+ * Manages network traffic: sends HTTP requests to the Django API endpoints.
  *
- * Gelen veriyi karşılar ve doğrular.
+ * Receives and validates the response data.
  */
 
 import api from './api';
@@ -37,7 +37,7 @@ export const authService = {
       const response = await api.post('token/', { username, password });
       const { access, refresh } = response.data || {};
 
-      // Beklenmedik payload durumunda storage'a undefined yazılmasını önler.
+      // Prevents writing undefined to storage when the payload is unexpected.
       if (access && refresh) {
         tokenStorage.setTokens(access, refresh);
       }

@@ -1,7 +1,7 @@
 /**
  * AuthContext
- * Uygulamanın tamamında kimlik doğrulama (Authentication) durumunu yönetir.
- * Token çözümleme, oturum açma/kapatma ve yetkilendirme state'ini tek merkezde toplar.
+ * Manages the authentication state across the entire application.
+ * Centralizes token decoding, login/logout and authorization state.
  */
 
 import { createContext, useState, useEffect, useContext } from 'react';
@@ -15,13 +15,13 @@ export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    // Uygulama ilk açıldığında veya sayfa yenilendiğinde mevcut token'ı doğrula
+    // Validate the existing token when the app first loads or the page is refreshed
     useEffect(() => {
         const token = tokenStorage.getAccessToken();
         if (token) {
             try {
                 const decodedUser = jwtDecode(token);
-                // Token süresi dolmuş mu kontrolü (exp saniye cinsindendir)
+                // Check whether the token has expired (exp is in seconds)
                 if (decodedUser.exp && decodedUser.exp * 1000 < Date.now()) {
                     tokenStorage.clearTokens();
                     setUser(null);
@@ -29,7 +29,7 @@ export const AuthProvider = ({ children }) => {
                     setUser(decodedUser);
                 }
             } catch (error) {
-                console.error('Geçersiz veya bozuk oturum belirteci:', error);
+                console.error('Invalid or corrupted session token:', error);
                 tokenStorage.clearTokens();
                 setUser(null);
             }
@@ -38,15 +38,15 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     /**
-     * Kullanıcı girişi yapar.
-     * Hata durumunda state'i sıfırlar ve hatayı Login bileşenine fırlatır (throw).
+     * Logs the user in.
+     * On failure, resets the state and rethrows the error to the Login component.
      */
     const login = async (username, password) => {
         try {
             const data = await authService.login(username, password);
 
             if (!data?.access) {
-                throw new Error('Sunucudan geçerli bir oturum anahtarı alınamadı.');
+                throw new Error('No valid session key was received from the server.');
             }
 
             const decoded = jwtDecode(data.access);
@@ -54,13 +54,13 @@ export const AuthProvider = ({ children }) => {
             return decoded;
         } catch (error) {
             setUser(null);
-            // Login bileşenindeki catch bloğunun hatayı yakalayıp toast gösterebilmesi için fırlatıyoruz
+            // Rethrown so the catch block in the Login component can catch it and show a toast
             throw error;
         }
     };
 
     /**
-     * Oturumu güvenli şekilde sonlandırır.
+     * Safely ends the session.
      */
     const logout = () => {
         try {
@@ -71,11 +71,11 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    // İlk oturum kontrolü bitene kadar çocuk bileşenlerin render edilmesini engelle
+    // Prevent child components from rendering until the initial session check completes
     if (loading) {
         return (
             <div className="flex h-screen items-center justify-center bg-slate-900 text-white font-semibold">
-                Oturum kontrol ediliyor...
+                Checking session...
             </div>
         );
     }
@@ -90,7 +90,7 @@ export const AuthProvider = ({ children }) => {
 export const useAuth = () => {
     const context = useContext(AuthContext);
     if (!context) {
-        throw new Error('useAuth hook, AuthProvider sarmalı içerisinde kullanılmalıdır.');
+        throw new Error('useAuth hook must be used within an AuthProvider.');
     }
     return context;
 };

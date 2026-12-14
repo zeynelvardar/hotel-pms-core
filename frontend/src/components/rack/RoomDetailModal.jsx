@@ -1,14 +1,14 @@
 /**
- * Dolu veya arızalı bir odaya tıklandığında açılacak, misafir bilgisini 
- * gösteren ve housekeeping işlemlerini (room statüs değişme) işlemlerini
- * tek tıkla yapmamızı sağlayan bileşen.
+ * Component opened when an occupied or out-of-order room is clicked. It shows
+ * guest information and lets housekeeping actions (room status changes) be
+ * performed with a single click.
  */
 
 import { X, User, Calendar, BedDouble, Sparkles, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useChangeRoomStatus } from '../../hooks/useHotelData';
 import { formatDate } from '../../utils/formatters';
 
-// Doluluk ve temizlik ayrı kanallardır. Temizlik tonu yalnız nokta + rozet taşır.
+// Occupancy and cleanliness are separate channels. The cleanliness tone only carries the dot + badge.
 const HK_TONE = {
     VC: 'ok',
     VD: 'warn',
@@ -18,14 +18,14 @@ const HK_TONE = {
 };
 
 const HK_LABEL = {
-    VC: 'Boş Temiz',
-    VD: 'Boş Kirli',
-    OC: 'Dolu Temiz',
-    OD: 'Dolu Kirli',
-    OOO: 'Arızalı',
+    VC: 'Vacant Clean',
+    VD: 'Vacant Dirty',
+    OC: 'Occupied Clean',
+    OD: 'Occupied Dirty',
+    OOO: 'Out of Order',
 };
 
-// Tailwind'in sınıfları derleyebilmesi için tam sınıf adları açıkça yazılır.
+// Full Tailwind class names are written out explicitly so the classes get compiled.
 const TONE_BADGE = {
     ok: 'bg-ok-bg text-ok-fg border-ok-line',
     warn: 'bg-warn-bg text-warn-fg border-warn-line',
@@ -41,27 +41,27 @@ const TONE_DOT = {
 };
 
 const RES_STATUS = {
-    RESERVED: { label: 'Rezerve', badge: 'bg-info-bg text-info-fg border-info-line' },
-    IN_HOUSE: { label: 'Konaklayan', badge: 'bg-ink text-paper-50 border-ink' },
-    CHECKED_OUT: { label: 'Ayrıldı', badge: 'bg-quiet-bg text-quiet-fg border-quiet-line' },
-    CANCELLED: { label: 'İptal', badge: 'bg-bad-bg text-bad-fg border-bad-line' },
+    RESERVED: { label: 'Reserved', badge: 'bg-info-bg text-info-fg border-info-line' },
+    IN_HOUSE: { label: 'In House', badge: 'bg-ink text-paper-50 border-ink' },
+    CHECKED_OUT: { label: 'Checked Out', badge: 'bg-quiet-bg text-quiet-fg border-quiet-line' },
+    CANCELLED: { label: 'Cancelled', badge: 'bg-bad-bg text-bad-fg border-bad-line' },
     NO_SHOW: { label: 'No-Show', badge: 'bg-bad-bg text-bad-fg border-bad-line' },
 };
 
-const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı zaman üst bileşenden içine gelen parametreler.
-    const statusMutation = useChangeRoomStatus(); // çağırıldığında isteği useHotelData'dan atar.
-    
-    if (!isOpen || !room) return null; // eğer oda yoksa ve açılmamışsa boş dön
+const RoomDetailModal = ({ isOpen, onClose, room }) => { // Parameters passed in from the parent component when it is rendered.
+    const statusMutation = useChangeRoomStatus(); // Calling this sets up the request from useHotelData.
 
-    const handleStatusChange = (newStatus) => { // butonların onClick olayları tarafından tetiklenen olay yöneticisidir. (event handler)
-        statusMutation.mutate( // yukarıda, useChangeRoomStatus'den gelen mutate fonksiyonu, TSQuery'nin isPending bayrağını true yapar butonlar kitlenir ve axios isteği backen'e gider.
-            { roomId: room.id, status: newStatus }, // 1. argüman useChangeRoomStatus içindeki mutationFn'ye aktarılacak veri nesnesidir.
-            { onSuccess: () => onClose() } // sunucudan başarılı onayı gelirse modal'ı kapat.
+    if (!isOpen || !room) return null; // Render nothing if there is no room or the modal is closed
+
+    const handleStatusChange = (newStatus) => { // Event handler triggered by the button onClick events.
+        statusMutation.mutate( // The mutate function from useChangeRoomStatus sets TanStack Query's isPending flag to true, which disables the buttons, and the axios request is sent to the backend.
+            { roomId: room.id, status: newStatus }, // First argument: the data object passed to the mutationFn in useChangeRoomStatus.
+            { onSuccess: () => onClose() } // Close the modal once the server confirms success.
         );
     };
 
-    const res = room.relevant_reservations?.[0]; // Backend'den prefetch_related ile gelen güncel rezervasyon.
-    const isDirty = room.status === 'VD' || room.status === 'OD'; // eğer oda kirliyse değişken isDirty true olur
+    const res = room.relevant_reservations?.[0]; // Current reservation, fetched from the backend via prefetch_related.
+    const isDirty = room.status === 'VD' || room.status === 'OD'; // isDirty is true if the room is dirty
     const isOccupied = room.status === 'OC' || room.status === 'OD';
 
     const hkTone = HK_TONE[room.status] || 'quiet';
@@ -77,7 +77,7 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
                     <div className="min-w-0">
                         <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight text-ink tabular-nums">
                             <BedDouble className="shrink-0 text-ink-muted" size={18} strokeWidth={1.75} />
-                            Oda {room.room_number}
+                            Room {room.room_number}
                         </h2>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             {room.room_type_code && (
@@ -94,7 +94,7 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
                     <button
                         type="button"
                         onClick={onClose}
-                        title="Kapat"
+                        title="Close"
                         className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition duration-150 hover:bg-sunken hover:text-ink motion-reduce:transition-none cursor-pointer"
                     >
                         <X size={18} strokeWidth={1.75} />
@@ -103,9 +103,9 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
 
                 {/* Content */}
                 <div className="space-y-6 px-6 py-6">
-                    {/* Konaklama Detayları */}
+                    {/* Stay Details */}
                     <div>
-                        <h3 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">Misafir & Konaklama</h3>
+                        <h3 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">Guest & Stay</h3>
                         {res ? (
                             <div className={`relative space-y-3 overflow-hidden rounded-xl border border-line p-4 ${isOccupied ? 'bg-sunken' : 'bg-surface'}`}>
                                 {isOccupied && (
@@ -125,14 +125,14 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
                             </div>
                         ) : (
                             <div className="rounded-xl border border-line bg-canvas p-4 text-center">
-                                <p className="text-sm text-ink-muted">Bu odada anlık bir konaklama bulunmuyor.</p>
+                                <p className="text-sm text-ink-muted">There is no current stay in this room.</p>
                             </div>
                         )}
                     </div>
-                    
-                    {/* Housekeeping Aksiyonları */}
+
+                    {/* Housekeeping Actions */}
                     <div>
-                        <h3 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">Oda Durumu İşlemleri</h3>
+                        <h3 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">Room Status Actions</h3>
                         <div className="grid grid-cols-2 gap-3">
                             {isDirty ? (
                                 <button
@@ -141,7 +141,7 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
                                     disabled={statusMutation.isPending}
                                     className="inline-flex h-auto flex-col items-center justify-center gap-1.5 rounded-xl border border-ok-line bg-ok-bg p-3 text-xs font-medium text-ok-fg transition duration-150 hover:bg-ok-line motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-paper-100 disabled:text-paper-500 cursor-pointer"
                                 >
-                                    <Sparkles size={18} strokeWidth={1.75} /> Temiz İşaretle (Clean)
+                                    <Sparkles size={18} strokeWidth={1.75} /> Mark Clean
                                 </button>
                             ) : (
                                 <button
@@ -150,7 +150,7 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
                                     disabled={statusMutation.isPending}
                                     className="inline-flex h-auto flex-col items-center justify-center gap-1.5 rounded-xl border border-warn-line bg-warn-bg p-3 text-xs font-medium text-warn-fg transition duration-150 hover:bg-warn-line motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-paper-100 disabled:text-paper-500 cursor-pointer"
                                 >
-                                    <AlertTriangle size={18} strokeWidth={1.75} /> Kirli İşaretle (Dirty)
+                                    <AlertTriangle size={18} strokeWidth={1.75} /> Mark Dirty
                                 </button>
                             )}
 
@@ -164,20 +164,20 @@ const RoomDetailModal = ({ isOpen, onClose, room }) => { //çağırıldığı za
                                         : 'border-bad-line bg-bad-bg text-bad-fg hover:bg-bad-line'
                                 }`}
                             >
-                                <ShieldAlert size={18} strokeWidth={1.75} /> {room.status === 'OOO' ? 'Servise Geri Al' : 'Arızalı (OOO) Yap'}
+                                <ShieldAlert size={18} strokeWidth={1.75} /> {room.status === 'OOO' ? 'Return to Service' : 'Set Out of Order (OOO)'}
                             </button>
                         </div>
                     </div>
                 </div>
 
-                {/* Alt bar */}
+                {/* Footer bar */}
                 <div className="flex items-center justify-end border-t border-line bg-canvas px-6 py-4">
                     <button
                         type="button"
                         onClick={onClose}
                         className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition duration-150 hover:bg-sunken motion-reduce:transition-none cursor-pointer"
                     >
-                        Kapat
+                        Close
                     </button>
                 </div>
             </div>

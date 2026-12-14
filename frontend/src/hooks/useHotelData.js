@@ -1,7 +1,7 @@
 /**
 - useHotelData.js:
-- hotelService.js ile arayüz bileşenleri (Dashboard, RoomRack, Forecast) arasındaki
-- TanStack Query v5 önbellek, sonsuz kaydırma (infinite scroll) ve mutasyon katmanıdır.
+- The TanStack Query v5 caching, infinite scroll, and mutation layer between
+- hotelService.js and the UI components (Dashboard, RoomRack, Forecast).
  */
 
 import {
@@ -16,59 +16,59 @@ import { isGuestIdentityConflict } from '../utils/guestConflict';
 import toast from 'react-hot-toast';
 
 // ==========================================
-// 0. YARDIMCI FONKSİYONLAR (DRY PARSER & CACHE HELPERS)
+// 0. HELPER FUNCTIONS (DRY PARSER & CACHE HELPERS)
 // ==========================================
 
 const FIELD_LABELS = {
-    check_in_date: 'Check-in Tarihi',
-    check_out_date: 'Check-out Tarihi',
-    room_id: 'Oda Blokajı',
-    booked_room_type_id: 'Oda Tipi',
-    guest: 'Misafir Bilgileri',
-    tc_no: 'TC Kimlik No',
-    passport_no: 'Pasaport No',
-    birth_date: 'Doğum Tarihi',
-    email: 'E-posta',
-    phone: 'Telefon',
-    total_price: 'Toplam Tutar',
-    status: 'Rezervasyon Statüsü',
-    agency: 'Acenta',
-    name: 'Acenta Adı',
+    check_in_date: 'Check-in Date',
+    check_out_date: 'Check-out Date',
+    room_id: 'Room Block',
+    booked_room_type_id: 'Room Type',
+    guest: 'Guest Details',
+    tc_no: 'National ID No',
+    passport_no: 'Passport No',
+    birth_date: 'Date of Birth',
+    email: 'Email',
+    phone: 'Phone',
+    total_price: 'Total Amount',
+    status: 'Reservation Status',
+    agency: 'Agency',
+    name: 'Agency Name',
 };
 
-// Hata verisi ne şekilde gelirse gelsin (metin, liste, nesne, iç içe nesne)
-// içindeki tüm mesajları düz bir listeye çevirir.
+// Collects all messages from error data, however it arrives (text, list, object, nested object),
+// into a flat list.
 const collectMessages = (value, label = null) => {
-    // Metin ise: mesajın kendisi. Etiket varsa başına eklenir.
+    // Text: the message itself. If a label exists, it is prepended.
     if (typeof value === 'string') {
         return [label ? `${label}: ${value}` : value];
     }
-    // Liste ise: her elemanı tek tek aynı fonksiyondan geçir ve sonuçları birleştir.
+    // List: pass each item through the same function and merge the results.
     if (Array.isArray(value)) {
         return value.flatMap((item) => collectMessages(item, label));
     }
-    // Nesne ise: her alanı gez. Alanın etiketi varsa onu kullan, yoksa dıştaki etiketi koru.
+    // Object: walk each field. Use the field's own label if it has one, otherwise keep the outer label.
     if (value && typeof value === 'object') {
         return Object.entries(value).flatMap(([field, nested]) =>
             collectMessages(nested, FIELD_LABELS[field] ?? label)
         );
     }
-    // Sayı, null, undefined gibi şeylerden mesaj çıkmaz.
+    // Numbers, null, undefined, etc. produce no messages.
     return [];
 };
 
 
-const extractApiErrorMessage = (error, fallbackMessage = 'İşlem sırasında bir hata oluştu.') => {
-    // Sunucudan cevap gelmediyse: istek gitti ama cevap yoksa bağlantı sorunudur.
+const extractApiErrorMessage = (error, fallbackMessage = 'An error occurred while processing the request.') => {
+    // No response from the server: the request was sent but nothing came back, so it's a connection issue.
     if (!error?.response) {
         return error?.request
-            ? 'Sunucuya ulaşılamadı. Lütfen bağlantınızı kontrol edin.'
+            ? 'Could not reach the server. Please check your connection.'
             : fallbackMessage;
     }
 
     const data = error.response.data;
 
-    // Django çökünce bazen JSON yerine koca bir HTML sayfası döner. Onu ekrana basma.
+    // When Django crashes it sometimes returns a full HTML page instead of JSON. Don't display that.
     if (typeof data === 'string' && data.trim().startsWith('<')) {
         return fallbackMessage;
     }
@@ -77,14 +77,14 @@ const extractApiErrorMessage = (error, fallbackMessage = 'İşlem sırasında bi
     const messages = collectMessages(source).filter(Boolean);
     if (messages.length > 0) return messages.join(' • ');
 
-    // "errors" içinden mesaj çıkmadıysa handler'ın genel mesajını kullan.
+    // If no message could be extracted from "errors", use the handler's generic message.
     if (typeof data?.message === 'string') return data.message;
 
     return fallbackMessage;
 };
 
-// Aynı anlama gelen filtre nesnelerinin (örn: boş alan veya kenar boşluğu farkı)
-// tek bir TanStack Query cache anahtarına düşmesini sağlar
+// Ensures equivalent filter objects (e.g. differing only by an empty field or surrounding whitespace)
+// map to a single TanStack Query cache key
 const normalizeFilters = (filters = {}) => {
     const normalized = {};
     Object.keys(filters)
@@ -100,7 +100,7 @@ const normalizeFilters = (filters = {}) => {
     return normalized;
 };
 
-// DRF pagination 'next' URL'inden sonraki sayfa numarasını hem mutlak hem göreli URL'de güvenli çıkarır
+// Safely extracts the next page number from DRF's 'next' pagination URL, whether absolute or relative
 const extractNextPageParam = (lastPage) => {
     if (!lastPage?.next) return undefined;
 
@@ -116,7 +116,7 @@ const extractNextPageParam = (lastPage) => {
 };
 
 // ==========================================
-// 1. ODA & RACK HOOK'LARI
+// 1. ROOM & RACK HOOKS
 // ==========================================
 
 export const useRoomRack = () => {
@@ -147,11 +147,11 @@ export const useChangeRoomStatus = () => {
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            toast.success('Oda statüsü başarıyla güncellendi.');
+            toast.success('Room status updated successfully.');
         },
         onError: (error) => {
             if (isGuestIdentityConflict(error)) return;
-            toast.error(extractApiErrorMessage(error, 'Oda statüsü güncellenemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Failed to update room status.'));
         },
     });
 };
@@ -165,7 +165,7 @@ export const useRoomTypes = () => {
 };
 
 // ==========================================
-// 2. DASHBOARD (OPERASYON PANOSU) HOOK'LARI
+// 2. DASHBOARD (OPERATIONS BOARD) HOOKS
 // ==========================================
 
 export const useDashboardReservations = ({
@@ -195,7 +195,7 @@ export const useDashboardReservations = ({
         enabled: Boolean(tab),
         staleTime: 1000 * 30,
         gcTime: 0,
-        // Filtre, sıralama veya sekme değişirken tablonun boşalıp sıçramasını önler
+        // Prevents the table from blanking out and jumping when the filter, sort, or tab changes
         placeholderData: keepPreviousData,
     });
 };
@@ -205,16 +205,16 @@ export const useDashboardCounts = () => {
         queryKey: ['dashboard', 'counts'],
         queryFn: ({ signal }) => hotelService.getDashboardCounts(signal),
         staleTime: 1000 * 30,
-        // Birden fazla resepsiyon istasyonu aynı anda çalışırken sayaçların güncel kalması için
+        // Keeps the counters current when multiple front desk stations are working at the same time
         refetchInterval: 1000 * 60,
     });
 };
 
 // ==========================================
-// 2.1 ACENTA (AGENCY) HOOK'LARI
+// 2.1 AGENCY HOOKS
 // ==========================================
 
-// Aktif acentalar (dinamik liste). Yeni acenta eklenince önbellek yenilenir.
+// Active agencies (dynamic list). The cache is refreshed when a new agency is added.
 export const useAgencies = () => {
     return useQuery({
         queryKey: ['agencies'],
@@ -223,8 +223,8 @@ export const useAgencies = () => {
     });
 };
 
-// Yeni acenta oluşturur. Başarıda oluşan kaydın (id, name) callback'e iletilir;
-// böylece çağıran form yeni acentayı otomatik seçebilir.
+// Creates a new agency. On success, the created record (id, name) is passed to the callback
+// so the calling form can automatically select the new agency.
 export const useCreateAgency = (onSuccessCallBack) => {
     const queryClient = useQueryClient();
 
@@ -232,11 +232,11 @@ export const useCreateAgency = (onSuccessCallBack) => {
         mutationFn: (name) => hotelService.createAgency(name),
         onSuccess: (createdAgency) => {
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
-            toast.success(`"${createdAgency.name}" acentası eklendi.`);
+            toast.success(`Agency "${createdAgency.name}" added.`);
             if (onSuccessCallBack) onSuccessCallBack(createdAgency);
         },
         onError: (error) => {
-            toast.error(extractApiErrorMessage(error, 'Acenta eklenemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Failed to add agency.'));
         },
     });
 };
@@ -251,7 +251,7 @@ export const useReservationDetail = (id, enabled = true) => {
 };
 
 // ==========================================
-// 3. REZERVASYON AKSİYON HOOK'LARI (Yazma/Değiştirme)
+// 3. RESERVATION ACTION HOOKS (Create/Update)
 // ==========================================
 
 export const useCreateReservation = (onSuccessCallBack) => {
@@ -263,24 +263,24 @@ export const useCreateReservation = (onSuccessCallBack) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            toast.success("Rezervasyon başarıyla oluşturuldu.")
+            toast.success("Reservation created successfully.")
             if (data?.guest_matched || data?.accompanying_guests_matched) {
                  toast(
-                     'Bu TC Kimlik no ile kayıtlı misafir daha önce konaklamış. Önceki bilgiler yeni rezervasyona aktarıldı.',
+                     'A guest with this National ID No has stayed before. Previous details were carried over to the new reservation.',
                      { duration: 5000 }
                  );
              }
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
-            // Kimlik çakışması modal tarafında kullanıcıya sorulur; genel hata toast'ı gösterilmez.
+            // Identity conflicts are handled by the modal, which asks the user; no generic error toast is shown.
             if (isGuestIdentityConflict(error)) return;
 
             const errorMsg = extractApiErrorMessage(
                 error,
-                'Kayıt sırasında beklenmeyen bir doğrulama hatası oluştu.'
+                'An unexpected validation error occurred while saving.'
             );
-            toast.error(`Kayıt Başarısız: ${errorMsg}`, { duration: 5000 });
+            toast.error(`Save failed: ${errorMsg}`, { duration: 5000 });
         },
     });
 };
@@ -294,12 +294,12 @@ export const useUpdateReservation = (onSuccessCallBack) => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            toast.success('Rezervasyon güncellendi.');
+            toast.success('Reservation updated.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
-            const errorMsg = extractApiErrorMessage(error, 'Rezervasyon güncellenemedi.');
-            toast.error(`Güncelleme Başarısız: ${errorMsg}`, { duration: 5000 });
+            const errorMsg = extractApiErrorMessage(error, 'Failed to update reservation.');
+            toast.error(`Update failed: ${errorMsg}`, { duration: 5000 });
         },
     });
 };
@@ -312,10 +312,10 @@ export const useReservationAction = () => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
-            toast.success('Misafir girişi (Check-in) başarıyla tamamlandı!');
+            toast.success('Guest check-in completed successfully!');
         },
         onError: (error) => {
-            toast.error(extractApiErrorMessage(error, 'Check-in işlemi gerçekleştirilemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Check-in could not be completed.'));
         },
     });
 
@@ -325,10 +325,10 @@ export const useReservationAction = () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            toast.success('Misafirin çıkışı (Check-out) başarıyla tamamlandı!');
+            toast.success('Guest check-out completed successfully!');
         },
         onError: (error) => {
-            toast.error(extractApiErrorMessage(error, 'Check-out işlemi gerçekleştirilemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Check-out could not be completed.'));
         },
     });
 
@@ -338,10 +338,10 @@ export const useReservationAction = () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
-            toast.success('Rezervasyon iptal edildi.');
+            toast.success('Reservation cancelled.');
         },
         onError: (error) => {
-            toast.error(extractApiErrorMessage(error, 'İptal işlemi başarısız.'));
+            toast.error(extractApiErrorMessage(error, 'Cancellation failed.'));
         },
     });
 
@@ -356,11 +356,11 @@ export const useReservationAction = () => {
 };
 
 // ==========================================
-// 4. MİSAFİR KARTI HOOK'LARI
+// 4. GUEST CARD HOOKS
 // ==========================================
 
-// Ortak misafir PROFİLİNİ günceller (CRM / Misafirler sayfası). Rezervasyon içinden
-// açılan misafir kartında KULLANILMAMALIDIR: bkz. useUpdateReservationGuest.
+// Updates the SHARED guest PROFILE (CRM / Guests page). It MUST NOT be used by the guest card
+// opened from within a reservation; see useUpdateReservationGuest.
 export const useUpdateGuest = (onSuccessCallBack) => {
     const queryClient = useQueryClient();
 
@@ -368,19 +368,19 @@ export const useUpdateGuest = (onSuccessCallBack) => {
         mutationFn: ({ id, data }) => hotelService.updateGuest(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            toast.success('Misafir bilgileri güncellendi.');
+            toast.success('Guest details updated.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
-            // 409 kimlik çakışması ilgili arayüzde yönetilir; çift toast çıkmasını engeller.
+            // 409 identity conflicts are handled by the relevant UI; this prevents a duplicate toast.
             if (isGuestIdentityConflict(error)) return;
-            toast.error(extractApiErrorMessage(error, 'Misafir bilgileri güncellenemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Failed to update guest details.'));
         },
     });
 };
 
-// Rezervasyona özel misafir düzenleme: yalnızca ilgili rezervasyonun snapshot'ını değiştirir.
-// Değişken: { reservationId, guestId, isMain, data }
+// Reservation-specific guest editing: only changes the snapshot of the given reservation.
+// Variables: { reservationId, guestId, isMain, data }
 export const useUpdateReservationGuest = (onSuccessCallBack) => {
     const queryClient = useQueryClient();
 
@@ -390,15 +390,15 @@ export const useUpdateReservationGuest = (onSuccessCallBack) => {
                 ? hotelService.updateReservationMainGuest(reservationId, data)
                 : hotelService.updateReservationAccompanyingGuest(reservationId, guestId, data),
         onSuccess: () => {
-            // ['dashboard'] ön eki liste, sayaçlar ve ['dashboard','reservation',id] detayını yeniler.
+            // The ['dashboard'] prefix refreshes the list, counters, and the ['dashboard','reservation',id] detail.
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            toast.success('Misafir bilgileri bu rezervasyon için güncellendi.');
+            toast.success('Guest details updated for this reservation.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
-            // 409 kimlik çakışması ilgili arayüzde yönetilir; çift toast çıkmasını engeller.
+            // 409 identity conflicts are handled by the relevant UI; this prevents a duplicate toast.
             if (isGuestIdentityConflict(error)) return;
-            toast.error(extractApiErrorMessage(error, 'Misafir bilgileri güncellenemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Failed to update guest details.'));
         },
     });
 };
@@ -410,19 +410,19 @@ export const useAddAccompanyingGuest = (onSuccessCallBack) => {
         mutationFn: ({ reservationId, data }) => hotelService.addAccompanyingGuest(reservationId, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            toast.success('Ek misafir başarıyla eklendi.');
+            toast.success('Accompanying guest added successfully.');
             if (onSuccessCallBack) onSuccessCallBack();
         },
         onError: (error) => {
-            // 409 kimlik çakışması ilgili arayüzde yönetilir; çift toast çıkmasını engeller.
+            // 409 identity conflicts are handled by the relevant UI; this prevents a duplicate toast.
             if (isGuestIdentityConflict(error)) return;
-            toast.error(extractApiErrorMessage(error, 'Ek misafir eklenemedi.'));
+            toast.error(extractApiErrorMessage(error, 'Failed to add accompanying guest.'));
         },
     });
 };
 
 // ==========================================
-// 5. SİSTEM GÜNÜ & NIGHT AUDIT HOOK'U
+// 5. SYSTEM DATE & NIGHT AUDIT HOOK
 // ==========================================
 
 export const useSystemDate = () => {
@@ -443,32 +443,32 @@ export const useNightAudit = () => {
             queryClient.invalidateQueries({ queryKey: ['roomRack'] });
             queryClient.invalidateQueries({ queryKey: ['availableRooms'] });
             queryClient.invalidateQueries({ queryKey: ['systemDate'] });
-            // Sistem günü ilerleyip toplu No-Show işlendiği için Forecast yalnızca burada anlık yenilenir
+            // Forecast is refreshed immediately only here, because the system date advanced and no-shows were processed in bulk
             queryClient.invalidateQueries({ queryKey: ['forecast'] });
 
             toast.success(
-                `Gün Sonu Başarılı! Yeni Sistem Günü: ${new Date(
+                `Night Audit complete! New system date: ${new Date(
                     data.new_system_date
-                ).toLocaleDateString('tr-TR')}\n(${
+                ).toLocaleDateString('en-GB')}\n(${
                     data.no_shows_processed
-                } adet gelmeyen misafir No-Show yapıldı.)`,
+                } no-show guest(s) marked.)`,
                 { duration: 5000 }
             );
         },
         onError: (error) => {
-            toast.error(extractApiErrorMessage(error, 'Gün sonu işlemi (Night Audit) başlatılamadı.'));
+            toast.error(extractApiErrorMessage(error, 'Night Audit could not be started.'));
         },
     });
 };
 
 // ==========================================
-// 6. RAPORLAMA VE FORECAST HOOK'LARI
+// 6. REPORTING AND FORECAST HOOKS
 // ==========================================
 
 export const useOccupancyForecast = (startDate, endDate, roomTypeId = '') => {
     const hasBothDates = Boolean(startDate && endDate);
     const hasNoDates = !startDate && !endDate;
-    // ISO (YYYY-MM-DD) formatı saat dilimi kayması olmadan doğrudan karşılaştırılabilir
+    // ISO (YYYY-MM-DD) dates can be compared directly without timezone shift
     const isDateRangeValid = hasNoDates || (hasBothDates && startDate <= endDate);
 
     return useQuery({
@@ -476,7 +476,7 @@ export const useOccupancyForecast = (startDate, endDate, roomTypeId = '') => {
         queryFn: ({ signal }) =>
             hotelService.getOccupancyForecast({ startDate, endDate, roomTypeId }, signal),
         enabled: isDateRangeValid,
-        // Analitik ekran: yalnızca açıkken 5 dakikada bir arka planda sessizce güncellenir
+        // Analytics screen: silently refreshed in the background every 5 minutes, only while open
         staleTime: 1000 * 60 * 5,
         refetchInterval: 1000 * 60 * 5,
         placeholderData: keepPreviousData,

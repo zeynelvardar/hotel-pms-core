@@ -1,8 +1,8 @@
 /**
- * Merkezi Axios İstemcisi
- * - İsteklerin başına dinamik olarak Bearer Access Token ekler.
- * - Yetki süresi dolduğunda (401) sessizce Refresh Token ile yeniler.
- * - Login isteklerini interceptor'dan muaf tutarak hata akışını form katmanına devreder.
+ * Central Axios client
+ * - Dynamically attaches a Bearer access token to outgoing requests.
+ * - Silently refreshes the token via the Refresh Token when access expires (401).
+ * - Exempts login requests from the interceptor so errors flow back to the form layer.
  */
 
 import axios from 'axios';
@@ -17,7 +17,7 @@ const api = axios.create({
   },
 });
 
-// Request Interceptor: Her isteğe Access Token enjekte eder
+// Request Interceptor: injects the Access Token into every request
 api.interceptors.request.use(
   (config) => {
     const token = tokenStorage.getAccessToken();
@@ -29,29 +29,29 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response Interceptor: 401 yetki hatalarını ve token tazeleme sürecini yönetir
+// Response Interceptor: handles 401 authorization errors and the token refresh flow
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
-    // 1. Login veya Refresh isteği 401 döndüyse araya girme, hatayı doğrudan Login bileşenine fırlat
+    // 1. If a Login or Refresh request returns 401, don't intervene; pass the error straight to the Login component
     const isAuthEndpoint = originalRequest?.url?.includes('token/');
     if (isAuthEndpoint) {
       return Promise.reject(error);
     }
 
-    // 2. Normal operasyonel isteklerde 401 alındıysa Token Refresh döngüsünü başlat
+    // 2. On 401 for regular operational requests, start the token refresh cycle
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
 
       try {
         const refresh = tokenStorage.getRefreshToken();
         if (!refresh) {
-          throw new Error('Refresh token bulunamadı');
+          throw new Error('Refresh token not found');
         }
 
-        // Hardcoded URL yerine yapılandırılmış baseURL kullanımı
+        // Use the configured baseURL instead of a hardcoded URL
         const normalizedBaseURL = baseURL.endsWith('/') ? baseURL : `${baseURL}/`;
         const res = await axios.post(`${normalizedBaseURL}token/refresh/`, {
           refresh,
@@ -65,7 +65,7 @@ api.interceptors.response.use(
       } catch (refreshError) {
         tokenStorage.clearTokens();
 
-        // Eğer kullanıcı zaten login ekranında değilse yönlendir
+        // Redirect to login unless the user is already on the login screen
         if (window.location.pathname !== '/login') {
           window.location.href = '/login';
         }

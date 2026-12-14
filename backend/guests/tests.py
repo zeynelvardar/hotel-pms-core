@@ -7,20 +7,20 @@ from .models import Guest
 
 class GuestModelTests(TestCase):
     def setUp(self):
-        self.valid_tckn = "10000000146"  # Geçerli Mod10 üreten örnek bir test numarası
-        self.adult_dob = timezone.localdate() - timedelta(days=365 * 25)  # 25 yaşında
-        self.child_dob = timezone.localdate() - timedelta(days=365 * 10)  # 10 yaşında
+        self.valid_tckn = "10000000146"  # Sample test number that passes the Mod10 check
+        self.adult_dob = timezone.localdate() - timedelta(days=365 * 25)  # 25 years old
+        self.child_dob = timezone.localdate() - timedelta(days=365 * 10)  # 10 years old
         self.future_dob = timezone.localdate() + timedelta(days=1)
 
     def test_guest_without_tc_or_passport_is_valid(self):
-        # TC ve pasaport alanları opsiyonel olduğu için boş kayıt doğrulamadan geçmeli.
+        # TCKN and passport fields are optional, so a record without them should pass validation.
         guest = Guest(first_name="Test", last_name="User", birth_date=self.adult_dob)
         guest.full_clean()
         self.assertIsNone(guest.tc_no)
         self.assertIsNone(guest.passport_no)
 
     def test_child_guest_with_past_birth_date_is_valid(self):
-        # Ana misafir/yetişkin kuralı modelden çıkarıldığı için çocuk misafir kaydı geçerli olmalı.
+        # The main guest/adult rule was removed from the model, so a child guest record should be valid.
         guest = Guest(
             first_name="Test",
             last_name="Child",

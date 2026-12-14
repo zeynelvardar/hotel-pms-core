@@ -4,8 +4,8 @@ from .models import RoomType, Room, RoomStatus
 
 class RoomTypeSerializer(serializers.ModelSerializer):
     """
-    Oda tipleri için detaylı CRUD serializer'ı.
-    total_rooms_count queryset seviyesindeki annotate işleminden beslenir.
+    Detailed CRUD serializer for room types.
+    total_rooms_count is populated by the annotate() call at the queryset level.
     """
     total_rooms_count = serializers.IntegerField(read_only=True, default=0)
 
@@ -28,8 +28,8 @@ class RoomTypeSerializer(serializers.ModelSerializer):
 
 class RoomSerializer(serializers.ModelSerializer):
     """
-    Oda listeleme ve yönetim serializer'ı.
-    Yazma işlemlerinde doğrudan room_type ID alır, okumada detay objesi sunar.
+    Room listing and management serializer.
+    Accepts a room_type ID on write and returns a detail object on read.
     """
     room_type_detail = RoomTypeSerializer(source="room_type", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
@@ -53,11 +53,11 @@ class RoomSerializer(serializers.ModelSerializer):
     def validate_room_number(self, value: str) -> str:
         cleaned_value = value.strip().upper()
         if not cleaned_value:
-            raise serializers.ValidationError("Oda numarası boş bırakılamaz.")
+            raise serializers.ValidationError("Room number cannot be empty.")
         return cleaned_value
 
 class RoomStatusUpdateSerializer(serializers.ModelSerializer):
-    """Housekeeping operasyonları için sadece statü değişimine izin veren serializer."""
+    """Serializer that only allows status changes for housekeeping operations."""
     class Meta:
         model = Room
         fields = ["status"]
@@ -65,13 +65,13 @@ class RoomStatusUpdateSerializer(serializers.ModelSerializer):
     def validate_status(self, value):
         valid_statuses = [choice[0] for choice in RoomStatus.choices]
         if value not in valid_statuses:
-            raise serializers.ValidationError("Geçersiz oda statüsü.")
+            raise serializers.ValidationError("Invalid room status.")
         return value
 
 
 class RoomRackSerializer(serializers.ModelSerializer):
     """
-    Room Rack (Oda Planı) için özel, hafifletilmiş ve birleştirilmiş serializer.
+    Lightweight, combined serializer for the Room Rack (room plan) view.
     """
     room_type_code = serializers.CharField(source='room_type.code', read_only=True)
     active_reservation = serializers.SerializerMethodField()
@@ -88,17 +88,17 @@ class RoomRackSerializer(serializers.ModelSerializer):
         ]
 
     def get_active_reservation(self, obj):
-        # View katmanında 'Prefetch(to_attr="relevant_reservations")' kullandığımız için
-        # obj.relevant_reservations üzerinden N+1 yapmadan ramdeki veriye erişiyoruz.
+        # The view layer uses 'Prefetch(to_attr="relevant_reservations")', so we read
+        # the in-memory data via obj.relevant_reservations without causing N+1 queries.
         reservations = getattr(obj, 'relevant_reservations', [])
         
         if not reservations:
             return None
             
-        # Öncelik IN_HOUSE konaklayanda. Eğer yoksa, bugün giriş yapacak (RESERVED) kişiyi al.
+        # Priority goes to the IN_HOUSE guest. If none, use the guest arriving today (RESERVED).
         active_res = next((r for r in reservations if r.status == "IN_HOUSE"), None)
         if not active_res:
-            active_res = reservations[0] # Bugün gelecek kişi
+            active_res = reservations[0] # Guest arriving today
 
         return {
             "id": active_res.id,

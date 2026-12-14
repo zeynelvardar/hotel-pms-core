@@ -1,9 +1,9 @@
 /**
- * Operasyon Panosu (Dashboard)
- * Sekme, filtre ve sıralama state'lerini merkezi olarak yönetir.
- * Veri çekimi useDashboardReservations (sonsuz liste) ve useDashboardCounts (sayaçlar) ile yapılır.
- * SoC: Bu dosya yalnızca UI state'i ve bileşen orkestrasyonundan sorumludur;
- * tablo render'ı ve sonsuz kaydırma ReservationTable içindedir.
+ * Operations Dashboard
+ * Centrally manages the tab, filter, and sort state.
+ * Data is fetched with useDashboardReservations (infinite list) and useDashboardCounts (counters).
+ * SoC: this file is responsible only for UI state and component orchestration;
+ * table rendering and infinite scroll live in ReservationTable.
  */
 
 import { useState, useMemo } from 'react';
@@ -27,10 +27,10 @@ import {
 import { formatDate, parseMaskedDateToISO } from '../utils/formatters';
 
 // ==========================================
-// 0. SABİTLER & YARDIMCI FONKSİYONLAR
+// 0. CONSTANTS & HELPER FUNCTIONS
 // ==========================================
 
-// Arama kutularının başlangıç hali
+// Initial state of the filter inputs
 const EMPTY_FILTERS = {
   guest: '',
   room: '',
@@ -42,7 +42,7 @@ const EMPTY_FILTERS = {
   agency: '',
 };
 
-// UI sıralama anahtarı -> backend ordering whitelist alanı - Frontend'deki buton veya sütun isimleri ile backend'deki (veritabanındaki) gerçek sütun isimleri arasında bir köprü (çeviri) kurmak
+// Maps UI sort keys to backend ordering whitelist fields
 const SORT_FIELDS = {
   guest: 'guest',
   room: 'room_number',
@@ -54,7 +54,7 @@ const SORT_FIELDS = {
   agency: 'agency',
 };
 
-// UI filtre anahtarı -> backend query parametresi / Sözlük: filtreleme verilerini taşıyan front-end state'indeki anahtarların, backend'in beklediği gerçek API parametre isimleriyle tam uyumlu olup olmadığını kontrol edip eşleştirir.
+// Maps UI filter keys to backend query parameter names
 const API_FILTER_KEYS = {
   guest: 'guest',
   room: 'room',
@@ -66,28 +66,29 @@ const API_FILTER_KEYS = {
   agency: 'agency',
 };
 
-const DATE_FILTER_KEYS = new Set(['checkIn', 'checkOut']); // Bu Set, filtreleri paketlerken "Hangi alanların tarih filtresi olduğunu" saniyeler içinde ayırt edip, ona göre özel bir tarih işleminden geçirmek için kullandığımız akıllı bir kontrol listesidir!
+// Lookup set used to apply date parsing only to date filter fields
+const DATE_FILTER_KEYS = new Set(['checkIn', 'checkOut']);
 
-// Sekmeler tek tip KPI kartıdır; renk yerine seçili durum (mürekkep kenarlık + ikon zemini) kullanılır.
+// Tabs are uniform KPI cards; the selected state (ink border + icon background) is used instead of color.
 const TABS = [
-  { id: 'reservations', apiTab: 'reservations', label: 'Bekleyenler', icon: CalendarDays, countKey: null },
-  { id: 'arrivals', apiTab: 'arrivals', label: 'Bugün Gelecekler', icon: LogIn, countKey: 'arrivals' },
-  { id: 'arrivedToday', apiTab: 'arrived_today', label: 'Gerçekleşen Girişler', icon: CheckSquare, countKey: 'arrived_today' },
-  { id: 'inHouse', apiTab: 'in_house', label: 'Konaklayanlar', icon: Users, countKey: 'in_house' },
-  { id: 'departures', apiTab: 'departures', label: 'Beklenen Çıkışlar', icon: LogOut, countKey: 'departures' },
-  { id: 'checkedOut', apiTab: 'checked_out', label: 'Ayrılanlar', icon: History, countKey: null },
-  { id: 'cancelled', apiTab: 'cancelled', label: 'İptal / No-Show', icon: Ban, countKey: null },
-  { id: 'allRecords', apiTab: 'all_records', label: 'Tüm Kayıtlar', icon: Database, countKey: null },
+  { id: 'reservations', apiTab: 'reservations', label: 'Reservations', icon: CalendarDays, countKey: null },
+  { id: 'arrivals', apiTab: 'arrivals', label: 'Arrivals Today', icon: LogIn, countKey: 'arrivals' },
+  { id: 'arrivedToday', apiTab: 'arrived_today', label: 'Checked In', icon: CheckSquare, countKey: 'arrived_today' },
+  { id: 'inHouse', apiTab: 'in_house', label: 'In-House', icon: Users, countKey: 'in_house' },
+  { id: 'departures', apiTab: 'departures', label: 'Expected Departures', icon: LogOut, countKey: 'departures' },
+  { id: 'checkedOut', apiTab: 'checked_out', label: 'Checked Out', icon: History, countKey: null },
+  { id: 'cancelled', apiTab: 'cancelled', label: 'Cancelled / No-Show', icon: Ban, countKey: null },
+  { id: 'allRecords', apiTab: 'all_records', label: 'All Records', icon: Database, countKey: null },
 ];
 
-/** UI filtrelerini backend parametrelerine çevirir; boş ve yarım tarihleri atlar. */
+/** Converts UI filters into backend parameters; skips empty and incomplete dates. */
 const buildApiFilters = (filters) => {
   const params = {};
-  Object.entries(API_FILTER_KEYS).forEach(([uiKey, apiKey]) => { // Önce API_FILTER_KEY kontrolü yapılıyor.
+  Object.entries(API_FILTER_KEYS).forEach(([uiKey, apiKey]) => {
     const raw = (filters[uiKey] || '').trim();
     if (!raw) return;
 
-    if (DATE_FILTER_KEYS.has(uiKey)) { // tarih filtre kontrolü yapılıyor.
+    if (DATE_FILTER_KEYS.has(uiKey)) {
       const iso = parseMaskedDateToISO(raw);
       if (iso) params[apiKey] = iso;
       return;
@@ -98,19 +99,19 @@ const buildApiFilters = (filters) => {
   return params;
 };
 
-/** Sıralama state'ini backend ordering string'ine çevirir (örn. "-check_in_date"). */
+/** Converts the sort state into a backend ordering string (e.g. "-check_in_date"). */
 const buildOrdering = ({ key, direction }) => {
   if (!key || !SORT_FIELDS[key]) return '';
   return `${direction === 'desc' ? '-' : ''}${SORT_FIELDS[key]}`;
 };
 
 // ==========================================
-// 1. ANA BİLEŞEN
+// 1. MAIN COMPONENT
 // ==========================================
 
 const Dashboard = () => {
   // ==========================================
-  // 1.1 YEREL DURUM (LOCAL STATE)
+  // 1.1 LOCAL STATE
   // ==========================================
   const [activeTab, setActiveTab] = useState('arrivals');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -121,9 +122,8 @@ const Dashboard = () => {
   const [isReservationCardOpen, setIsReservationCardOpen] = useState(false);
   const [assignTargetReservation, setAssignTargetReservation] = useState(null);
 
-
   // ==========================================
-  // 1.2 SUNUCU VERİLERİ (TANSTACK QUERY)
+  // 1.2 SERVER DATA (TANSTACK QUERY)
   // ==========================================
   const { data: systemDate, isLoading: isDateLoading } = useSystemDate();
   const { data: counts, isFetching: isCountsFetching } = useDashboardCounts();
@@ -132,13 +132,14 @@ const Dashboard = () => {
     setAssignTargetReservation(null);
   });
 
-  const activeTabConfig = useMemo( // aktif sekmenin verisi eşleştirilir.
+  // Resolves the configuration for the currently active tab
+  const activeTabConfig = useMemo(
     () => TABS.find((tab) => tab.id === activeTab) || TABS[1],
     [activeTab]
   );
 
-  // Sadece filtreler debounce edilir (yazarken her tuşta istek atılmasın diye).
-  // Filtreler sekmeler arasında korunduğu için sekme değişimi anında etki eder.
+  // Only filters are debounced so typing does not fire a request on every keystroke.
+  // Filters persist across tabs, so switching tabs applies them immediately.
   const debouncedFilters = useDebounce(filters, 300);
 
   const apiFilters = useMemo(
@@ -156,14 +157,15 @@ const Dashboard = () => {
   });
 
   // ==========================================
-  // 1.3 TÜRETİLMİŞ DURUM (DERIVED STATE)
+  // 1.3 DERIVED STATE
   // ==========================================
-  // Sonsuz listedeki kayıtlar; açık kart her zaman canlı listeden türetilir
+  // Records in the infinite list; the open card is always derived from the live list
   const rows = useMemo(() => flattenUniqueResults(reservationsQuery.data), [reservationsQuery.data]);
 
   const totalCount = reservationsQuery.data?.pages?.[0]?.count ?? 0;
 
-  const selectedReservation = useMemo( //state içindeki seçili rez'in verisini dönüyor
+  // Derives the selected reservation from the currently loaded rows
+  const selectedReservation = useMemo(
     () => rows.find((row) => row.id === selectedReservationId) || null,
     [rows, selectedReservationId]
   );
@@ -172,12 +174,12 @@ const Dashboard = () => {
   const isSyncing = reservationsQuery.isFetching || isCountsFetching;
 
   // ==========================================
-  // 1.4 AKSİYON İŞLEYİCİLER (HANDLERS)
+  // 1.4 ACTION HANDLERS
   // ==========================================
   const handleTabChange = (tabId) => {
     if (tabId === activeTab) return;
 
-    // Filtreler sekmeler arasında korunur; sadece sıralama sıfırlanır.
+    // Filters persist across tabs; only the sort is reset.
     setActiveTab(tabId);
     setSortConfig({ key: null, direction: 'asc' });
   };
@@ -221,7 +223,7 @@ const Dashboard = () => {
             <div className="flex-1">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-lg font-semibold text-ink">
-                  Gün Sonu (Night Audit) Onayı
+                  Night Audit Confirmation
                 </h3>
                 {systemDate && (
                   <span className="inline-flex items-center rounded-md border border-quiet-line bg-quiet-bg px-2 py-0.5 text-xs font-medium tabular-nums text-quiet-fg">
@@ -231,7 +233,7 @@ const Dashboard = () => {
               </div>
 
               <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-                Dünden kalan gelmemiş misafirler <strong className="font-medium text-bad-fg">No-Show</strong> olarak işaretlenecek ve sistem günü bir sonraki güne atlayacaktır. Onaylıyor musunuz?
+                Guests who did not arrive from yesterday will be marked as <strong className="font-medium text-bad-fg">No-Show</strong>, and the system date will advance to the next day. Do you want to proceed?
               </p>
             </div>
           </div>
@@ -242,7 +244,7 @@ const Dashboard = () => {
               onClick={() => toast.dismiss(t.id)}
               className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-ink-soft transition duration-150 hover:bg-sunken motion-reduce:transition-none cursor-pointer"
             >
-              Vazgeç
+              Cancel
             </button>
             <button
               type="button"
@@ -253,7 +255,7 @@ const Dashboard = () => {
               className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 hover:bg-paper-800 motion-reduce:transition-none cursor-pointer"
             >
               <MoonStar size={16} strokeWidth={1.75} />
-              Onayla ve Başlat
+              Confirm and Start
             </button>
           </div>
         </div>
@@ -269,7 +271,7 @@ const Dashboard = () => {
   const handleQuickRoomAssign = (selectedRoomId) => {
     if (!assignTargetReservation) return;
 
-    // Seçilen oda mevcut odayla aynıysa gereksiz API çağrısını önle
+    // Skip the mutation if the selected room matches the currently assigned room
     if (String(assignTargetReservation.room_id || '') === String(selectedRoomId || '')) {
       setAssignTargetReservation(null);
       return;
@@ -282,19 +284,19 @@ const Dashboard = () => {
   };
 
   // ==========================================
-  // 1.5 EKRAN ÇİZİMİ (RENDER)
+  // 1.5 SCREEN RENDER
   // ==========================================
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      {/* 1.5.1 Üst Bilgi (Header) ve Butonlar */}
+      {/* 1.5.1 Header and actions */}
       <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-ink">Operasyon Panosu</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">Operations Dashboard</h2>
           <div className="mt-1 flex items-center gap-3">
-            <p className="text-sm text-ink-muted">Günlük Resepsiyon Akışı</p>
+            <p className="text-sm text-ink-muted">Daily Front Desk Flow</p>
             {isSyncing && (
               <span className="inline-flex items-center gap-1.5 rounded-md border border-info-line bg-info-bg px-2 py-0.5 text-xs font-medium text-info-fg">
-                <RefreshCw size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> Eşitleniyor...
+                <RefreshCw size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> Syncing...
               </span>
             )}
           </div>
@@ -303,9 +305,9 @@ const Dashboard = () => {
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-sunken px-3 text-xs">
             <Calendar size={15} strokeWidth={1.75} className="text-ink-muted" />
-            <span className="text-ink-muted">Sistem Günü:</span>
+            <span className="text-ink-muted">System Date:</span>
             <span className="font-semibold tabular-nums text-ink">
-              {isDateLoading ? 'Yükleniyor...' : (systemDate ? formatDate(systemDate) : 'Belirsiz')}
+              {isDateLoading ? 'Loading...' : (systemDate ? formatDate(systemDate) : 'Unknown')}
             </span>
           </div>
 
@@ -316,7 +318,7 @@ const Dashboard = () => {
             className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition duration-150 hover:bg-sunken disabled:cursor-not-allowed disabled:border-transparent disabled:bg-paper-200 disabled:text-paper-500 motion-reduce:transition-none cursor-pointer"
           >
             {isAuditPending ? <RefreshCw size={16} strokeWidth={1.75} className="animate-spin" /> : <MoonStar size={16} strokeWidth={1.75} />}
-            Gün Sonu Yap
+            Run Night Audit
           </button>
 
           <button
@@ -324,17 +326,17 @@ const Dashboard = () => {
             onClick={() => setIsModalOpen(true)}
             className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 hover:bg-paper-800 motion-reduce:transition-none cursor-pointer"
           >
-            <Plus size={16} strokeWidth={1.75} /> Yeni Rezervasyon
+            <Plus size={16} strokeWidth={1.75} /> New Reservation
           </button>
         </div>
       </div>
 
-      {/* 1.5.2 Sekmeler (KPI kartları) */}
+      {/* 1.5.2 Tabs (KPI cards) */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
-          // Sayaç rozeti yalnızca 4 günlük operasyon sekmelerinde gösterilir.
+          // The counter badge is shown only on the 4 daily operations tabs.
           const badgeValue = tab.countKey ? (counts?.[tab.countKey] ?? 0) : null;
 
           return (
@@ -370,13 +372,13 @@ const Dashboard = () => {
         })}
       </div>
 
-      {/* 1.5.3 Tablo Üst Bilgisi (Bağlamsal Sayaç) */}
+      {/* 1.5.3 Table header info (contextual counter) */}
       <div className="flex flex-col gap-3 px-1 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-ink-muted">
-          Gösterilen:{' '}
-          <span className="font-semibold tabular-nums text-ink">{rows.length.toLocaleString('tr-TR')}</span>
+          Showing:{' '}
+          <span className="font-semibold tabular-nums text-ink">{rows.length.toLocaleString('en-GB')}</span>
           {' / '}
-          <span className="font-semibold tabular-nums text-ink">{totalCount.toLocaleString('tr-TR')}</span>
+          <span className="font-semibold tabular-nums text-ink">{totalCount.toLocaleString('en-GB')}</span>
         </p>
 
         {hasActiveFilters && (
@@ -385,12 +387,12 @@ const Dashboard = () => {
             onClick={handleClearFilters}
             className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg px-2.5 text-sm font-medium text-ink-soft transition duration-150 hover:bg-sunken motion-reduce:transition-none cursor-pointer"
           >
-            <X size={14} strokeWidth={1.75} /> Filtreleri Temizle
+            <X size={14} strokeWidth={1.75} /> Clear Filters
           </button>
         )}
       </div>
 
-      {/* 1.5.4 Tablo Bileşeni (Kontrollü filtre/sıralama + sonsuz kaydırma) */}
+      {/* 1.5.4 Table component (controlled filter/sort + infinite scroll) */}
       <ReservationTable
         query={reservationsQuery}
         filters={filters}
@@ -401,13 +403,13 @@ const Dashboard = () => {
         onOpenRoomAssign={setAssignTargetReservation}
       />
 
-      {/* 1.5.5 Yeni Rezervasyon Modalı */}
+      {/* 1.5.5 New Reservation modal */}
       <NewReservationModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
       />
 
-      {/* 1.5.6 Rezervasyon Kartı Modalı (canlı listeden türetilir) */}
+      {/* 1.5.6 Reservation card modal (derived from the live list) */}
       {selectedReservation && (
         <ReservationCardModal
           isOpen={isReservationCardOpen}
@@ -419,7 +421,7 @@ const Dashboard = () => {
         />
       )}
 
-      {/* 1.5.7 Hızlı Oda Blokajı / Room Move Modal'ı */}
+      {/* 1.5.7 Quick room block / Room Move modal */}
       {assignTargetReservation && (
         <RoomAssignmentModal
           isOpen={Boolean(assignTargetReservation)}

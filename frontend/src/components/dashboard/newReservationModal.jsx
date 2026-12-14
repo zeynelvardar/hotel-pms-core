@@ -1,24 +1,24 @@
 /**
- * Yeni Rezervasyon Oluşturma Modal Bileşeni (NewReservationModal)
+ * New Reservation Modal Component (NewReservationModal)
  *
- * Sorumlulukları:
- * 1. Ana misafir ve refakatçi (ek misafir) profillerini toplama (ad, kimlik, doğum tarihi,
- *    cinsiyet, e-posta, telefon).
- * 2. TCKN (Mod10) ve Pasaport algoritmik doğrulamalarını anlık yönetme.
- * 3. Tarih aralığına göre backend'den dinamik boş oda listesini çekme.
- * 4. Otel iş kurallarını (işletme kuralları, min/max tarihler, max 4 pax kısıtı) denetleme.
- * 5. Django REST Framework nested serializer mimarisine uygun payload üretip kaydetme (FLOATING DESTEKLİ).
- * 6. Fiziksel Oda seçimini RoomAssignmentModal aracılığıyla DRY prensibine uygun yapar.
- * 7. Repeat Guest: 409 guest_identity_conflict geldiğinde kullanıcıya sorar; Evet ile
- *    mevcut misafiri bağlar (guest.id) ve bir kez yeniden gönderir, Hayır ile TCKN alanına döner.
- * 8. Acenta: dinamik liste (AgencySelect). Acenta seçilmezse backend varsayılan acentayı atar.
+ * Responsibilities:
+ * 1. Collects the main guest and accompanying (extra) guest profiles (name, identity, birth date,
+ *    gender, email, phone).
+ * 2. Handles TCKN (Mod10) and passport algorithmic validation in real time.
+ * 3. Fetches the dynamic list of vacant rooms from the backend based on the date range.
+ * 4. Enforces hotel business rules (operating rules, min/max dates, max 4 pax limit).
+ * 5. Builds and saves a payload that matches the Django REST Framework nested serializer architecture (FLOATING SUPPORTED).
+ * 6. Handles physical room selection through RoomAssignmentModal, following the DRY principle.
+ * 7. Repeat Guest: when a 409 guest_identity_conflict arrives, the user is asked; Yes links the
+ *    existing guest (guest.id) and resubmits once, No returns focus to the TCKN field.
+ * 8. Agency: dynamic list (AgencySelect). If no agency is selected, the backend assigns the default agency.
  *
- * Not: Formdaki misafir verisi (e-posta/telefon dahil) rezervasyona özel kaydedilir;
- * ortak misafir profili güncellenmez.
+ * Note: Guest data in the form (including email/phone) is saved for this reservation only;
+ * the shared guest profile is not updated.
  */
 
 // ============================================================================
-// 1. İÇE AKTARIMLAR (IMPORTS)
+// 1. IMPORTS
 // ============================================================================
 import { getNextDay, maskDateInput, parseMaskedDateToISO } from '../../utils/formatters';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -31,24 +31,24 @@ import RoomAssignmentModal from './RoomAssignmentModal';
 import AgencySelect from './AgencySelect';
 
 // ============================================================================
-// 2. SABİTLER, YARDIMCI VE FABRİKA (FACTORY) ŞABLONLARI
+// 2. CONSTANTS, HELPERS AND FACTORY TEMPLATES
 // ============================================================================
 const MAIN_KEY = 'main';
 const MIN_IDENTITY_LENGTH = 7;
 const MAX_EXTRA_GUESTS = 3;
-// Bir misafir kayda bağlıyken (guest.id) bu alanlar kayıttan gelir; elle değiştirilemez.
+// While a guest is linked to a record (guest.id), these fields come from the record and cannot be edited manually.
 const LINKED_LOCKED_FIELDS = ['firstName', 'lastName'];
-// Kimlik değişirse bağlı kayıt artık geçerli değildir; bağ kopartılır.
+// If the identity changes, the linked record is no longer valid; the link is removed.
 const IDENTITY_FIELDS = ['identityType', 'identityNumber'];
 
-// Ortak input / select sınıfı (brief: h-10, rounded-lg, border-control, focus mürekkep)
+// Shared input / select classes (brief: h-10, rounded-lg, border-control, ink focus)
 const FIELD_BASE = 'w-full h-10 rounded-lg border border-control bg-surface px-3 text-sm text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500';
 const FIELD_COMPACT = 'w-full h-9 rounded-lg border border-control bg-surface px-2.5 text-xs text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500';
 const LABEL = 'mb-1.5 block text-xs font-medium text-ink-muted';
 const SECTION_TITLE = 'mb-4 text-[11px] font-medium uppercase tracking-wider text-ink-muted';
 
 const emptyGuest = () => ({
-    id: null,               // Mevcut misafir kaydına bağlıysa backend guest.id
+    id: null,               // backend guest.id when linked to an existing guest record
     firstName: '',
     lastName: '',
     identityType: 'tc',
@@ -68,7 +68,7 @@ const getIdentityStatus = (identityType, identityNumber) => {
     return isValid ? 'valid' : 'invalid';
 };
 
-// Kimlik alanı durum sınıfları (hata: bad ailesi; geçerli: ok ailesi; nötr: control)
+// Identity field state classes (error: bad family; valid: ok family; neutral: control)
 const IDENTITY_INPUT_STYLES = {
     valid: 'border-ok-dot bg-ok-bg/50 focus:border-ok-dot focus:ring-ok-dot',
     invalid: 'border-bad-dot bg-bad-bg/50 focus:border-bad-dot focus:ring-bad-dot',
@@ -83,14 +83,14 @@ const IdentityStatusIcon = ({ status, size = 16 }) => {
 
 const LinkedBadge = ({ compact = false }) => (
     <span className={`inline-flex items-center rounded-md border border-info-line bg-info-bg font-medium text-info-fg ${compact ? 'px-1.5 py-px text-[11px]' : 'px-2 py-0.5 text-xs'}`}>
-        Mevcut kayda bağlı
+        Linked to existing record
     </span>
 );
 
 const buildGuestPayload = (guest) => {
     const identity = guest.identityNumber.trim();
     return {
-        // id yalnızca Evet ile bağlanmış misafirde gönderilir; backend bu kaydı kullanır.
+        // id is sent only for a guest linked through "Yes"; the backend uses that record.
         ...(guest.id ? { id: guest.id } : {}),
         first_name: guest.firstName,
         last_name: guest.lastName,
@@ -103,8 +103,8 @@ const buildGuestPayload = (guest) => {
     };
 };
 
-// Snapshot: submit anındaki form + misafir verisinin anlık kopyası (async çakışma akışı için).
-// Acenta boşsa alan hiç gönderilmez; backend varsayılan acentayı atar.
+// Snapshot: a live copy of the form and guest data at submit time (for the async conflict flow).
+// If the agency is empty, the field is not sent at all; the backend assigns the default agency.
 const buildReservationPayload = ({ formData, mainGuest, extraGuests }) => {
     const extraGuestsPayload = extraGuests
         .map(buildGuestPayload)
@@ -113,9 +113,9 @@ const buildReservationPayload = ({ formData, mainGuest, extraGuests }) => {
     return {
         guest: buildGuestPayload(mainGuest),
         accompanying_guests: extraGuestsPayload,
-        booked_room_type_id: formData.bookedRoomTypeId, // ZORUNLU
-        room_id: formData.roomId || null,               // OPSİYONEL (FLOATING DESTEKLİ)
-        ...(formData.agency ? { agency: formData.agency } : {}), // Acenta PK (opsiyonel)
+        booked_room_type_id: formData.bookedRoomTypeId, // REQUIRED
+        room_id: formData.roomId || null,               // OPTIONAL (FLOATING SUPPORTED)
+        ...(formData.agency ? { agency: formData.agency } : {}), // Agency PK (optional)
         check_in_date: formData.checkIn,
         check_out_date: formData.checkOut,
         total_price: formData.totalPrice ? formData.totalPrice : '0.00',
@@ -123,8 +123,8 @@ const buildReservationPayload = ({ formData, mainGuest, extraGuests }) => {
     };
 };
 
-// Backend çakışan satırı belirtmiyor; maskeli TCKN'nin son hanelerini (***456) eşleştiriyoruz.
-// Eşleşme yoksa ana misafir varsayılır.
+// The backend does not specify the conflicting row; we match the last digits of the masked TCKN (***456).
+// If there is no match, the main guest is assumed.
 const findConflictTarget = ({ mainGuest, extraGuests }, existing) => {
     const lastDigits = (existing.tc_no ?? existing.passport_no ?? '')
         .replace(/\*/g, '')
@@ -141,7 +141,7 @@ const findConflictTarget = ({ mainGuest, extraGuests }, existing) => {
     return extraIndex === -1 ? MAIN_KEY : extraIndex;
 };
 
-// Mevcut misafiri satıra bağlar. Kimlik, e-posta, telefon ve diğer alanlar kullanıcının girdiği gibi kalır.
+// Links the existing guest to the row. Identity, email, phone and other fields stay as the user entered them.
 const linkGuestToExisting = (guest, existing) => ({
     ...guest,
     id: existing.id,
@@ -164,7 +164,7 @@ const applyExistingGuest = (snapshot, target, existing) => {
     };
 };
 
-// Bağlı misafirde ad/soyad düzenlenmesi engellenir; kimlik değişirse bağ kopar.
+// Editing first/last name is blocked for a linked guest; the link is removed if the identity changes.
 const isLockedEdit = (guest, name) => Boolean(guest.id) && LINKED_LOCKED_FIELDS.includes(name);
 
 const applyGuestChange = (guest, name, value) => {
@@ -174,13 +174,13 @@ const applyGuestChange = (guest, name, value) => {
 };
 
 const warnLockedEdit = () =>
-    toast('Bu misafir mevcut kayda bağlı. Ad/soyad değiştirilemez; kimliği değiştirirseniz bağ kopar.', {
+    toast('This guest is linked to an existing record. First and last name cannot be changed; changing the ID will break the link.', {
         id: 'linked-guest-lock',
         icon: '⚠️',
         duration: 4000,
     });
 
-// Yeni rezervasyon için başlangıç form durumu (açılışta ve sıfırlamada tek kaynak)
+// Initial form state for a new reservation (single source at open time and on reset)
 const createInitialFormData = (initialRoomId) => {
     const currentToday = new Date().toLocaleDateString('en-CA');
     return {
@@ -189,21 +189,21 @@ const createInitialFormData = (initialRoomId) => {
         bookedRoomTypeId: '',
         roomId: initialRoomId ? String(initialRoomId) : '',
         _displayRoomNumber: null,
-        agency: null,          // Acenta PK; null = backend varsayılanı
+        agency: null,          // Agency PK; null = backend default
         totalPrice: '',
         notes: '',
     };
 };
 
 // ============================================================================
-// 3. ANA BİLEŞEN (COMPONENT)
+// 3. MAIN COMPONENT
 // ============================================================================
 const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     const today = new Date().toLocaleDateString('en-CA');
     const tomorrow = getNextDay(today);
 
     // ------------------------------------------------------------------------
-    // 3.1. YEREL DURUMLAR (LOCAL STATES)
+    // 3.1. LOCAL STATE
     // ------------------------------------------------------------------------
     const [formData, setFormData] = useState(() => createInitialFormData(initialRoomId));
 
@@ -212,17 +212,17 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
     const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
 
-    // Kimlik input'larına odak yönetimi için (key: 'main' | ek misafir index'i)
+    // For focus management of the identity inputs (key: 'main' | extra guest index)
     const identityRefs = useRef({});
 
     // ------------------------------------------------------------------------
-    // 3.2. SUNUCU İLETİŞİMİ (SERVER HOOKS)
+    // 3.2. SERVER COMMUNICATION (SERVER HOOKS)
     // ------------------------------------------------------------------------
     const { data: roomTypes, isLoading: isRoomTypesLoading } = useRoomTypes();
     const createMutation = useCreateReservation(onClose);
 
     // ------------------------------------------------------------------------
-    // 3.3. TÜRETİLMİŞ DURUMLAR (DERIVED STATES)
+    // 3.3. DERIVED STATES
     // ------------------------------------------------------------------------
     const selectedRoomTypeCode = useMemo(() => {
         if (!formData.bookedRoomTypeId || !roomTypes) return null;
@@ -232,9 +232,9 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
     const getRoomLabel = () => {
         if (formData.roomId || formData._displayRoomNumber) {
-            return formData._displayRoomNumber ? `${formData._displayRoomNumber} Numaralı Oda` : "Oda Seçildi";
+            return formData._displayRoomNumber ? `Room ${formData._displayRoomNumber}` : "Room Selected";
         }
-        return "Blokajsız Beklet (Havuz)";
+        return "Hold Without Block (Pool)";
     };
 
     const mainIdentityStatus = getIdentityStatus(mainGuest.identityType, mainGuest.identityNumber);
@@ -242,7 +242,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     const hasInvalidIdentity = mainIdentityStatus === 'invalid' || extraIdentityStatuses.includes('invalid');
 
     // ------------------------------------------------------------------------
-    // 3.4. YAŞAM DÖNGÜSÜ VE SENKRONİZASYON (EFFECTS)
+    // 3.4. LIFECYCLE AND SYNCHRONIZATION (EFFECTS)
     // ------------------------------------------------------------------------
     useEffect(() => {
         if (isOpen) {
@@ -262,7 +262,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
         }
     }, [formData.checkIn]);
 
-    // Oda Tipi değiştiğinde, eğer önceden seçili fiziksel oda varsa onu sıfırla (Uyumsuzluk olmaması için)
+    // When the room type changes, reset any previously selected physical room (to avoid a mismatch)
     useEffect(() => {
         if (formData.roomId && formData.bookedRoomTypeId) {
             setFormData(prev => ({ ...prev, roomId: '', _displayRoomNumber: null }));
@@ -273,18 +273,18 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     if (!isOpen) return null;
 
     // ------------------------------------------------------------------------
-    // 3.5. REPEAT GUEST ÇAKIŞMA AKIŞI
+    // 3.5. REPEAT GUEST CONFLICT FLOW
     // ------------------------------------------------------------------------
 
-    // Gönderimi snapshot üzerinden yapar. attempt > 1 ise tekrar 409 gelse de kullanıcıya
-    // yeniden sorulmaz; döngü önlenir.
+    // Submits from the snapshot. If attempt > 1 and a 409 arrives again, the user is not asked again;
+    // this prevents a loop.
     const submitReservation = (snapshot, attempt = 1) => {
         createMutation.mutate(buildReservationPayload(snapshot), {
             onError: (error) => {
                 if (!isGuestIdentityConflict(error)) return;
 
                 if (attempt > 1) {
-                    toast.error('Misafir kimlik çakışması çözümlenemedi. Lütfen misafir bilgilerini kontrol edin.');
+                    toast.error('The guest identity conflict could not be resolved. Please check the guest details.');
                     return;
                 }
                 promptGuestConflict(getConflictGuest(error), snapshot);
@@ -310,7 +310,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
         toast((t) => (
             <div className="flex flex-col gap-2">
                 <p className="text-sm text-ink-soft">
-                    Bu TC kimlik no <b className="font-semibold text-ink">{fullName}</b> adına kayıtlı. Mevcut misafir bilgileri kullanılsın mı?
+                    This TC identity number is registered to <b className="font-semibold text-ink">{fullName}</b>. Should the existing guest details be used?
                 </p>
                 <div className="flex justify-end gap-2">
                     <button
@@ -321,7 +321,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                         }}
                         className="inline-flex h-8 items-center justify-center rounded-lg bg-ink px-3 text-xs font-medium text-paper-50 transition duration-150 hover:bg-paper-800 cursor-pointer"
                     >
-                        Evet
+                        Yes
                     </button>
                     <button
                         type="button"
@@ -331,7 +331,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                         }}
                         className="inline-flex h-8 items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink transition duration-150 hover:bg-sunken cursor-pointer"
                     >
-                        Hayır
+                        No
                     </button>
                 </div>
             </div>
@@ -339,7 +339,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     };
 
     // ------------------------------------------------------------------------
-    // 3.6. OLAY İŞLEYİCİLERİ (HANDLERS)
+    // 3.6. EVENT HANDLERS
     // ------------------------------------------------------------------------
 
     const handleFormChange = (e) => {
@@ -363,7 +363,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
 
     const addExtraGuest = () => {
         if (extraGuests.length >= MAX_EXTRA_GUESTS) {
-            toast.error("Bir odaya en fazla 4 kişi (1 Ana + 3 Ek) kaydedilebilir.");
+            toast.error("A maximum of 4 guests (1 main + 3 extra) can be registered per room.");
             return;
         }
         setExtraGuests(prev => [...prev, emptyGuest()]);
@@ -400,24 +400,24 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     };
 
     // ------------------------------------------------------------------------
-    // 3.7. FORM GÖNDERİMİ (SUBMIT)
+    // 3.7. FORM SUBMISSION (SUBMIT)
     // ------------------------------------------------------------------------
     const handleSubmit = (e) => {
         e.preventDefault();
 
         if (mainIdentityStatus === "invalid") {
-            toast.error('Lütfen ana misafir için geçerli bir kimlik giriniz.');
+            toast.error('Please enter a valid identity number for the main guest.');
             return;
         }
 
         const invalidExtraIndex = extraIdentityStatuses.indexOf('invalid');
         if (invalidExtraIndex !== -1) {
-            toast.error(`Ek Misafir #${invalidExtraIndex + 1} için geçerli bir kimlik giriniz.`);
+            toast.error(`Please enter a valid identity number for Extra Guest #${invalidExtraIndex + 1}.`);
             return;
         }
 
         if (!formData.bookedRoomTypeId) {
-            toast.error('Lütfen misafirin satın aldığı oda tipini seçiniz.');
+            toast.error('Please select the room type the guest purchased.');
             return;
         }
 
@@ -425,61 +425,61 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
     };
 
     // ========================================================================
-    // 4. ARAYÜZ ÇİZİMİ (JSX RENDER)
+    // 4. UI RENDERING (JSX)
     // ========================================================================
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper-900/40 backdrop-blur-[2px] p-4">
             <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-overlay">
 
-                {/* MODAL ÜST BAŞLIK */}
+                {/* MODAL HEADER */}
                 <div className="flex shrink-0 items-center justify-between rounded-t-2xl border-b border-line bg-canvas px-6 py-5">
-                    <h2 className="text-lg font-semibold text-ink">Yeni Rezervasyon Oluştur</h2>
+                    <h2 className="text-lg font-semibold text-ink">Create New Reservation</h2>
                     <button
                         type="button"
                         onClick={onClose}
-                        title="Kapat"
+                        title="Close"
                         className="inline-flex size-9 items-center justify-center rounded-lg text-ink-muted transition duration-150 motion-reduce:transition-none hover:bg-sunken hover:text-ink cursor-pointer"
                     >
                         <X size={18} strokeWidth={1.75} />
                     </button>
                 </div>
 
-                {/* MODAL GÖVDE ALANI */}
+                {/* MODAL BODY */}
                 <div className="custom-scrollbar overflow-y-auto px-6 py-6">
                     <form id="reservation-form" onSubmit={handleSubmit} className="space-y-8">
 
-                        {/* BÖLÜM 1: 1. ANA MİSAFİR */}
+                        {/* SECTION 1: MAIN GUEST */}
                         <div>
                             <h3 className="mb-4 flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
-                                1. Ana Misafir (Kontrat Sahibi)
+                                1. Main Guest (Contract Holder)
                                 {mainGuest.id && <LinkedBadge />}
                             </h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                                 <div>
-                                    <label className={LABEL}>Ad</label>
+                                    <label className={LABEL}>First Name</label>
                                     <input required type="text" name="firstName" value={mainGuest.firstName} onChange={handleMainGuestChange} className={FIELD_BASE} />
                                 </div>
                                 <div>
-                                    <label className={LABEL}>Soyad</label>
+                                    <label className={LABEL}>Last Name</label>
                                     <input required type="text" name="lastName" value={mainGuest.lastName} onChange={handleMainGuestChange} className={FIELD_BASE} />
                                 </div>
                                 <div>
-                                    <label className={LABEL}>Cinsiyet</label>
+                                    <label className={LABEL}>Gender</label>
                                     <select name="gender" value={mainGuest.gender} onChange={handleMainGuestChange} className={FIELD_BASE}>
-                                        <option value="U">Belirtilmemiş</option>
-                                        <option value="M">Erkek</option>
-                                        <option value="F">Kadın</option>
+                                        <option value="U">Not specified</option>
+                                        <option value="M">Male</option>
+                                        <option value="F">Female</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className={LABEL}>Kimlik Türü</label>
+                                    <label className={LABEL}>ID Type</label>
                                     <select name="identityType" value={mainGuest.identityType} onChange={handleMainGuestChange} className={FIELD_BASE}>
-                                        <option value="tc">TC Kimlik No</option>
+                                        <option value="tc">National ID (TC)</option>
                                         <option value="passport">Passport No</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label className={LABEL}>Kimlik Numarası</label>
+                                    <label className={LABEL}>ID Number</label>
                                     <div className="relative">
                                         <input
                                             ref={(el) => { identityRefs.current[MAIN_KEY] = el; }}
@@ -496,25 +496,25 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                     </div>
                                 </div>
                                 <div>
-                                    <label className={LABEL}>Doğum Tarihi</label>
-                                    <input type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="GG.AA.YYYY" maxLength={10} className={`${FIELD_BASE} tabular-nums`} />
+                                    <label className={LABEL}>Date of Birth</label>
+                                    <input type="text" name="birthDate" value={mainGuest.birthDate} onChange={handleMainBirthDateChange} placeholder="DD.MM.YYYY" maxLength={10} className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
                                 <div className="md:col-span-1">
-                                    <label className={LABEL}>Telefon</label>
-                                    <input type="text" name="phone" value={mainGuest.phone} onChange={handleMainGuestChange} placeholder="Örn: 05xx xxx xx xx" className={`${FIELD_BASE} tabular-nums`} />
+                                    <label className={LABEL}>Phone</label>
+                                    <input type="text" name="phone" value={mainGuest.phone} onChange={handleMainGuestChange} placeholder="e.g. 05xx xxx xx xx" className={`${FIELD_BASE} tabular-nums`} />
                                 </div>
                                 <div className="md:col-span-2">
-                                    <label className={LABEL}>E-posta</label>
-                                    <input type="email" name="email" value={mainGuest.email} onChange={handleMainGuestChange} placeholder="Örn: ornek@email.com" className={FIELD_BASE} />
+                                    <label className={LABEL}>Email</label>
+                                    <input type="email" name="email" value={mainGuest.email} onChange={handleMainGuestChange} placeholder="e.g. example@email.com" className={FIELD_BASE} />
                                 </div>
                             </div>
                         </div>
 
-                        {/* BÖLÜM 2: EK MİSAFİRLER */}
+                        {/* SECTION 2: EXTRA GUESTS */}
                         {extraGuests.length > 0 && (
                             <div>
                                 <h3 className="mb-3 border-b border-line pb-2 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
-                                    Ek Misafirler ({extraGuests.length})
+                                    Extra Guests ({extraGuests.length})
                                 </h3>
                                 <div className="space-y-4">
                                     {extraGuests.map((eg, index) => (
@@ -523,7 +523,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                 type="button"
                                                 onClick={() => removeExtraGuest(index)}
                                                 className="absolute -right-2 -top-2 inline-flex size-7 items-center justify-center rounded-full border border-line-strong bg-surface text-ink-muted shadow-card transition duration-150 motion-reduce:transition-none hover:bg-bad-bg hover:text-bad-fg cursor-pointer"
-                                                title="Ek Misafiri Kaldır"
+                                                title="Remove Extra Guest"
                                             >
                                                 <Trash2 size={13} strokeWidth={1.75} />
                                             </button>
@@ -532,17 +532,17 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                     <LinkedBadge compact />
                                                 </div>
                                             )}
-                                            <div className="md:col-span-2"><input type="text" name="firstName" value={eg.firstName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Ad" className={FIELD_COMPACT} /></div>
-                                            <div className="md:col-span-2"><input type="text" name="lastName" value={eg.lastName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Soyad" className={FIELD_COMPACT} /></div>
+                                            <div className="md:col-span-2"><input type="text" name="firstName" value={eg.firstName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="First Name" className={FIELD_COMPACT} /></div>
+                                            <div className="md:col-span-2"><input type="text" name="lastName" value={eg.lastName} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Last Name" className={FIELD_COMPACT} /></div>
                                             <div className="flex gap-2 md:col-span-2">
                                                 <select name="gender" value={eg.gender} onChange={(e) => handleExtraGuestChange(index, e)} className={`${FIELD_COMPACT} w-1/2`}>
-                                                    <option value="U">Cinsiyet</option><option value="M">Erkek</option><option value="F">Kadın</option>
+                                                    <option value="U">Gender</option><option value="M">Male</option><option value="F">Female</option>
                                                 </select>
-                                                <input type="text" name="birthDate" value={eg.birthDate} onChange={(e) => handleExtraBirthDateChange(index, e)} placeholder="D.Tarihi (GG.AA.YYYY)" maxLength={10} className={`${FIELD_COMPACT} w-1/2 tabular-nums`} />
+                                                <input type="text" name="birthDate" value={eg.birthDate} onChange={(e) => handleExtraBirthDateChange(index, e)} placeholder="Birth Date (DD.MM.YYYY)" maxLength={10} className={`${FIELD_COMPACT} w-1/2 tabular-nums`} />
                                             </div>
                                             <div className="flex gap-2 md:col-span-6">
                                                 <select name="identityType" value={eg.identityType} onChange={(e) => handleExtraGuestChange(index, e)} className={`${FIELD_COMPACT} w-1/4`}>
-                                                    <option value="tc">TC</option><option value="passport">Pasaport</option>
+                                                    <option value="tc">TC</option><option value="passport">Passport</option>
                                                 </select>
                                                 <div className="relative w-3/4">
                                                     <input
@@ -551,7 +551,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                         name="identityNumber"
                                                         value={eg.identityNumber}
                                                         onChange={(e) => handleExtraGuestChange(index, e)}
-                                                        placeholder="Kimlik/Passport No"
+                                                        placeholder="ID/Passport No"
                                                         maxLength={eg.identityType === 'tc' ? 11 : 15}
                                                         className={`${FIELD_COMPACT} pr-8 tabular-nums ${IDENTITY_INPUT_STYLES[extraIdentityStatuses[index] ?? 'idle']}`}
                                                     />
@@ -560,8 +560,8 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div className="md:col-span-3"><input type="text" name="phone" value={eg.phone} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Telefon" className={`${FIELD_COMPACT} tabular-nums`} /></div>
-                                            <div className="md:col-span-3"><input type="email" name="email" value={eg.email} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="E-posta" className={FIELD_COMPACT} /></div>
+                                            <div className="md:col-span-3"><input type="text" name="phone" value={eg.phone} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Phone" className={`${FIELD_COMPACT} tabular-nums`} /></div>
+                                            <div className="md:col-span-3"><input type="email" name="email" value={eg.email} onChange={(e) => handleExtraGuestChange(index, e)} placeholder="Email" className={FIELD_COMPACT} /></div>
                                         </div>
                                     ))}
                                 </div>
@@ -575,19 +575,19 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                 disabled={extraGuests.length >= MAX_EXTRA_GUESTS}
                                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition duration-150 motion-reduce:transition-none hover:bg-sunken disabled:cursor-not-allowed disabled:border-transparent disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer"
                             >
-                                <PlusCircle size={15} strokeWidth={1.75} /> Opsiyonel Ek Misafir Ekle
+                                <PlusCircle size={15} strokeWidth={1.75} /> Add Optional Extra Guest
                             </button>
                         </div>
                         <hr className="border-line" />
 
-                        {/* BÖLÜM 3: ODA TİPİ, FİZİKSEL ODA VE KONAKLAMA BİLGİLERİ */}
+                        {/* SECTION 3: ROOM TYPE, PHYSICAL ROOM AND STAY DETAILS */}
                         <div>
-                            <h3 className={SECTION_TITLE}>Konaklama Bilgileri</h3>
+                            <h3 className={SECTION_TITLE}>Stay Details</h3>
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
 
-                                {/* ACENTA (dinamik liste + yeni acenta ekleme) */}
+                                {/* AGENCY (dynamic list + adding a new agency) */}
                                 <div className="md:col-span-1">
-                                    <label className={LABEL}>Acenta / Kanal</label>
+                                    <label className={LABEL}>Agency / Channel</label>
                                     <AgencySelect
                                         value={formData.agency}
                                         onChange={handleAgencyChange}
@@ -605,14 +605,14 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                 </div>
 
                                 <div className="md:col-span-1">
-                                    <label className={LABEL}>Tutar (TRY)</label>
+                                    <label className={LABEL}>Amount (TRY)</label>
                                     <input type="number" step="0.01" name="totalPrice" value={formData.totalPrice} onChange={handleFormChange} placeholder="0.00" className={`${FIELD_BASE} text-right font-medium tabular-nums`} />
                                 </div>
 
-                                {/* ODA TİPİ SEÇİMİ (ZORUNLU) */}
+                                {/* ROOM TYPE SELECTION (REQUIRED) */}
                                 <div className="md:col-span-2">
                                     <label className={`${LABEL} flex items-center justify-between`}>
-                                        <span>Satın Alınan Oda Tipi</span>
+                                        <span>Purchased Room Type</span>
                                         {isRoomTypesLoading && <Loader2 size={12} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none text-ink-faint" />}
                                     </label>
                                     <select
@@ -623,7 +623,7 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                         disabled={isRoomTypesLoading || !roomTypes?.length}
                                         className={FIELD_BASE}
                                     >
-                                        <option value="">Oda Tipi Seçiniz...</option>
+                                        <option value="">Select Room Type...</option>
                                         {roomTypes?.map(rt => (
                                             <option key={rt.id} value={rt.id}>
                                                 {rt.name} ({rt.code})
@@ -632,16 +632,16 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                     </select>
                                 </div>
 
-                                {/* FİZİKSEL ODA SEÇİMİ */}
+                                {/* PHYSICAL ROOM SELECTION */}
                                 <div className="md:col-span-2">
                                     <label className={LABEL}>
-                                        Fiziksel Oda (Opsiyonel / Blokaj)
+                                        Physical Room (Optional / Block)
                                     </label>
                                     <button
                                         type="button"
                                         onClick={() => setIsRoomModalOpen(true)}
                                         disabled={!formData.bookedRoomTypeId}
-                                        title={!formData.bookedRoomTypeId ? "Oda seçimi için önce Oda Tipini belirlemelisiniz" : "Oda Seçim Ekranını Aç"}
+                                        title={!formData.bookedRoomTypeId ? "Select a Room Type first to choose a room" : "Open Room Selection Screen"}
                                         className={`flex h-10 w-full items-center justify-between rounded-lg border px-3 text-sm outline-none transition duration-150 motion-reduce:transition-none
                                             ${!formData.bookedRoomTypeId
                                                 ? 'cursor-not-allowed border-line bg-paper-100 text-paper-500'
@@ -655,37 +655,37 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                                             {getRoomLabel()}
                                         </span>
                                         <span className="rounded-md border border-line-strong bg-sunken px-2 py-0.5 text-xs font-medium text-ink-soft">
-                                            Seç / Değiştir
+                                            Select / Change
                                         </span>
                                     </button>
                                 </div>
 
-                                {/* Bilgi Kutusu (nötr callout: bilgi bildirimi, uyarı değil) */}
+                                {/* Info box (neutral callout: informational, not a warning) */}
                                 <div className="flex items-start gap-2 rounded-lg border border-line bg-canvas p-3 md:col-span-4">
                                     <Info size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-muted" />
                                     <p className="text-xs leading-relaxed text-ink-soft">
-                                        Fiziksel oda seçmek zorunlu değildir. İstenilen "Oda Tipi"ni belirleyerek rezervasyonu
-                                        <strong className="font-medium text-ink"> blokajsız (havuzda)</strong> açabilirsiniz. Fiziksel odayı daha sonra atayabilirsiniz.
+                                        Selecting a physical room is not required. You can create the reservation
+                                        <strong className="font-medium text-ink"> without a block (in the pool)</strong> by choosing the desired "Room Type". You can assign a physical room later.
                                     </p>
                                 </div>
 
                                 <div className="md:col-span-4">
-                                    <label className={LABEL}>Notlar</label>
-                                    <input type="text" name="notes" value={formData.notes} onChange={handleFormChange} placeholder="Özel istekler, geç giriş, balayı paketi vb." className={FIELD_BASE} />
+                                    <label className={LABEL}>Notes</label>
+                                    <input type="text" name="notes" value={formData.notes} onChange={handleFormChange} placeholder="Special requests, late arrival, honeymoon package, etc." className={FIELD_BASE} />
                                 </div>
                             </div>
                         </div>
                     </form>
                 </div>
 
-                {/* MODAL ALT PANEL (FOOTER) */}
+                {/* MODAL FOOTER */}
                 <div className="flex shrink-0 items-center justify-end gap-3 rounded-b-2xl border-t border-line bg-canvas px-6 py-4">
                     <button
                         type="button"
                         onClick={onClose}
                         className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-ink-soft transition duration-150 motion-reduce:transition-none hover:bg-sunken cursor-pointer"
                     >
-                        İptal
+                        Cancel
                     </button>
                     <button
                         form="reservation-form"
@@ -694,11 +694,11 @@ const NewReservationModal = ({ isOpen, onClose, initialRoomId = null }) => {
                         className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-medium text-paper-50 transition duration-150 motion-reduce:transition-none hover:bg-paper-800 disabled:cursor-not-allowed disabled:bg-paper-200 disabled:text-paper-500 cursor-pointer"
                     >
                         {createMutation.isPending ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin motion-reduce:animate-none" /> : <CheckCircle2 size={15} strokeWidth={1.75} />}
-                        Kaydet
+                        Save
                     </button>
                 </div>
 
-                {/* ORTAK ROOM ASSIGNMENT MODAL ENTEGRASYONU */}
+                {/* SHARED ROOM ASSIGNMENT MODAL INTEGRATION */}
                 {isRoomModalOpen && (
                     <RoomAssignmentModal
                         isOpen={isRoomModalOpen}

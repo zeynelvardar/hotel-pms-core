@@ -4,7 +4,7 @@ from rest_framework.views import APIView
 
 
 class IsHotelAdmin(BasePermission):
-    """Sadece Admin veya Superuser yetkisine sahip kullanıcılar erişebilir."""
+    """Only users with the Admin role or superuser status can access."""
 
     def has_permission(self, request: Request, view: APIView) -> bool:
         return bool(
@@ -15,7 +15,7 @@ class IsHotelAdmin(BasePermission):
 
 
 class IsReceptionOrAdmin(BasePermission):
-    """Resepsiyonist veya Admin rolüne sahip kullanıcılar erişebilir."""
+    """Users with the Receptionist or Admin role can access."""
 
     def has_permission(self, request: Request, view: APIView) -> bool:
         return bool(
@@ -29,7 +29,7 @@ class IsReceptionOrAdmin(BasePermission):
 
 
 class IsHouseKeepingOrAdmin(BasePermission):
-    """Housekeeping veya Admin rolüne sahip kullanıcılar erişebilir."""
+    """Users with the Housekeeping or Admin role can access."""
 
     def has_permission(self, request: Request, view: APIView) -> bool:
         return bool(
@@ -44,9 +44,9 @@ class IsHouseKeepingOrAdmin(BasePermission):
 
 class IsHotelStaffUser(BasePermission):
     """
-    Tüm aktif otel personeli (Admin, Resepsiyon, Housekeeping) erişebilir.
-    Oda durumlarını, tiplerini ve listelerini okuma (Read-Only) işlemleri
-    ve ortak operasyonel statü güncellemeleri için kullanılır.
+    All active hotel staff (Admin, Reception, Housekeeping) can access.
+    Used for read-only operations on room statuses, types and lists,
+    and for shared operational status updates.
     """
 
     def has_permission(self, request: Request, view: APIView) -> bool:

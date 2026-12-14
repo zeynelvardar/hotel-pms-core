@@ -10,7 +10,7 @@ export default {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       colors: {
-        // Sıcak kâğıt ölçeği
+        // Warm paper scale
         paper: {
           25: '#FCFBF8',
           50: '#F8F5EF',
@@ -24,32 +24,32 @@ export default {
           800: '#2E2A24',
           900: '#1C1A17',
         },
-        // Yüzey ve çizgi rolleri
+        // Surface and line roles
         canvas: '#F8F5EF',
         surface: '#FFFFFF',
         sunken: '#F2EEE5',
         line: '#E8E2D5',
         'line-strong': '#D8D0BF',
         control: '#8A806E',
-        // Metin rolleri
+        // Text roles
         ink: {
           DEFAULT: '#1C1A17',
           soft: '#4B453B',
           muted: '#6B6355',
           faint: '#7A7160',
         },
-        // Sol menü
+        // Left sidebar
         side: {
           DEFAULT: '#1C1A17',
           hover: '#2B2823',
           text: '#B3AA97',
         },
-        // Pirinç aksan (yalnızca küçük vurgular)
+        // Brass accent (small highlights only)
         brass: {
           400: '#B08D57',
           600: '#8A6A3A',
         },
-        // Durum aileleri: fg / bg / line / dot
+        // Status families: fg / bg / line / dot
         ok: { fg: '#2D5A3A', bg: '#E8F1E9', line: '#BFD6C3', dot: '#3E7B4F' },
         warn: { fg: '#7A4E0C', bg: '#FBF0D9', line: '#EBD3A0', dot: '#B5790F' },
         bad: { fg: '#8F2A24', bg: '#FBE9E6', line: '#EEC2BB', dot: '#C2453A' },

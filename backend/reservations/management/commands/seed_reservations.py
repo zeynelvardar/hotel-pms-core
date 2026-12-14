@@ -6,14 +6,14 @@ from rooms.models import Room, RoomType
 from guests.models import Guest
 
 class Command(BaseCommand):
-    help = 'Sistemi test etmek için rastgele rezervasyonlar üretir.'
+    help = 'Generates random reservations to test the system.'
 
     def add_arguments(self, parser):
         parser.add_argument(
             '--count',
             type=int,
             default=300,
-            help='Oluşturulacak rezervasyon sayısı (200-400 arası)'
+            help='Number of reservations to create (between 200 and 400)'
         )
 
     def handle(self, *args, **options):
@@ -22,31 +22,31 @@ class Command(BaseCommand):
         rooms = list(Room.objects.all())
         room_types = list(RoomType.objects.all())
         guests = list(Guest.objects.all())
-        # Sabit enum yerine veritabanındaki aktif acentalar kullanılır
+        # Active agencies from the database are used instead of a fixed enum
         agencies = list(Agency.objects.filter(is_active=True))
 
         if not room_types or not guests:
-            self.stdout.write(self.style.ERROR('Hata: Veritabanında Oda Tipi (RoomType) veya Misafir (Guest) bulunamadı! Önce onları eklemelisin.'))
+            self.stdout.write(self.style.ERROR('Error: No Room Type (RoomType) or Guest records found in the database! Add them first.'))
             return
 
         if not agencies:
-            self.stdout.write(self.style.ERROR('Hata: Aktif acenta (Agency) bulunamadı! Önce acenta eklemelisin.'))
+            self.stdout.write(self.style.ERROR('Error: No active agency (Agency) found! Add an agency first.'))
             return
 
-        # Otelin güncel sistem tarihini alıyoruz (Geçmiş tarih kuralına takılmamak için)
+        # Fetch the hotel's current system date (to avoid hitting the past-date rule)
         current_date = HotelSettings.get_current_date()
 
         created_count = 0
-        self.stdout.write(f'🚀 {count} adet test rezervasyonu oluşturuluyor...')
+        self.stdout.write(f'🚀 Creating {count} test reservations...')
 
         for _ in range(count):
             room_type = random.choice(room_types)
             guest = random.choice(guests)
 
-            # Eğer odalar varsa rastgele bir oda seçebiliriz (veya boş/blokajsız bırakabiliriz)
+            # If rooms exist, we can pick a random one (or leave it empty/unblocked)
             room = random.choice(rooms) if rooms and random.choice([True, False]) else None
 
-            # Sistem gününden ileriye doğru rastgele tarihler (0 ile 60 gün sonrasına)
+            # Random dates forward from the system date (0 to 60 days ahead)
             check_in_offset = random.randint(0, 60)
             stay_duration = random.randint(1, 7)
 
@@ -63,11 +63,11 @@ class Command(BaseCommand):
                     check_out_date=check_out_date,
                     status=ReservationStatus.RESERVED,
                     total_price=random.randint(2000, 25000),
-                    notes="Test otomatik rezervasyon"
+                    notes="Automated test reservation"
                 )
                 created_count += 1
             except Exception:
-                # PostgreSQL ExclusionConstraint (oda çakışması) veya clean validasyonuna takılanları sessizce geç
+                # Silently skip records that hit the PostgreSQL ExclusionConstraint (room overlap) or clean() validation
                 continue
 
-        self.stdout.write(self.style.SUCCESS(f'✨ Başarıyla {created_count} adet test rezervasyonu sisteme yüklendi!'))
+        self.stdout.write(self.style.SUCCESS(f'✨ Successfully loaded {created_count} test reservations into the system!'))

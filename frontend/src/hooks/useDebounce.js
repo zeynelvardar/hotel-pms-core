@@ -1,7 +1,7 @@
 /**
  * useDebounce:
- * Sık değişen metin/filtre girdilerini belirlenen gecikme süresi kadar bekletir.
- * Kullanıcı yazmayı bitirene kadar gereksiz server-side API çağrılarını önler.
+ * Delays frequently changing text/filter inputs by the given delay.
+ * Prevents unnecessary server-side API calls until the user has finished typing.
  */
 
 import { useEffect, useState } from 'react';

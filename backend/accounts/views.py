@@ -1,5 +1,5 @@
-# Kullanıcı adı ve şifreyi veritabanıyla kontrol eder.
-# Views = account iş mantığı
+# Validates the username and password against the database.
+# Views = account business logic
 
 from typing import Any
 
@@ -21,7 +21,7 @@ from .throttles import LoginRateThrottle
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
-    """Kullanıcı adı ve şifre ile JWT token ve kullanıcı profilini döndüren uç."""
+    """Endpoint that returns a JWT token and the user profile for a username and password."""
 
     permission_classes = [AllowAny]
     serializer_class = CustomTokenObtainPairSerializer
@@ -35,7 +35,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             response = super().post(request, *args, **kwargs)
         except (AuthenticationFailed, ValidationError):
             record_failed_login(request, raw_username)
-            # Bu deneme ile cooldown eşiği aşıldıysa kullanıcıya anında cooldown bilgisini dön
+            # If this attempt crossed the cooldown threshold, return the cooldown info to the user immediately
             ensure_not_in_cooldown(request, raw_username)
             raise
 
@@ -49,7 +49,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 
 class CurrentUserView(APIView):
-    """Mevcut oturum açmış kullanıcının güncel verilerini döndürür."""
+    """Returns the current logged-in user's up-to-date data."""
 
     permission_classes = [IsAuthenticated]
 

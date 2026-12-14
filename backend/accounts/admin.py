@@ -12,13 +12,13 @@ class UserAdmin(BaseUserAdmin):
     search_fields = ("username", "first_name", "last_name", "email", "phone_number")
     ordering = ("username",)
 
-    # Detay ve Düzenleme Ekranı
+    # Detail and edit view
     fieldsets = (
         (None, {"fields": ("username", "password")}),
-        ("Kişisel Bilgiler", {"fields": ("first_name", "last_name", "email")}),
-        ("Otel Yetkilendirme Bilgileri", {"fields": ("role", "phone_number")}),
+        ("Personal Information", {"fields": ("first_name", "last_name", "email")}),
+        ("Hotel Authorization Details", {"fields": ("role", "phone_number")}),
         (
-            "İzinler ve Roller",
+            "Permissions and Roles",
             {
                 "fields": (
                     "is_active",
@@ -29,10 +29,10 @@ class UserAdmin(BaseUserAdmin):
                 ),
             },
         ),
-        ("Önemli Tarihler", {"fields": ("last_login", "date_joined")}),
+        ("Important Dates", {"fields": ("last_login", "date_joined")}),
     )
 
-    # Yeni Kullanıcı Ekleme Ekranı
+    # New user creation view
     add_fieldsets = (
         (
             None,

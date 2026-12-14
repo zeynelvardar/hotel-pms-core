@@ -5,11 +5,11 @@ from rest_framework.views import APIView
 
 
 class LoginRateThrottle(SimpleRateThrottle):
-    """Login endpoint'i için cache/Redis tabanlı istek hız sınırı."""
+    """Cache/Redis-based request rate limit for the login endpoint."""
 
     scope = 'login'
 
-    # Post dışında istekleri eler, IP'i (ident ile) alır, o ip'ye özel cache anahtarı üretir.
+    # Filters out non-POST requests, takes the client IP (via ident), and builds a cache key specific to that IP.
     def get_cache_key(self, request: Request, view: APIView) -> str | None:
         if request.method != 'POST':
             return None
@@ -27,5 +27,5 @@ class LoginRateThrottle(SimpleRateThrottle):
         try:
             return super().allow_request(request, view)
         except (InvalidCacheBackendError, ConnectionError, TimeoutError):
-            # Cache/Redis erişim kesintisinde giriş akışını tamamen kilitlememek için fail-open
+            # Fail open on cache/Redis outages so the login flow is not fully blocked
             return True

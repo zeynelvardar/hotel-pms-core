@@ -1,6 +1,6 @@
 """
-Misafir (Guest) CRUD API Uçları.
-Misafir Kartı (Guest Card Modal) üzerinden tekil profil güncellemelerini sağlar.
+Guest CRUD API endpoints.
+Supports single-profile updates from the Guest Card modal.
 """
 from django.db.models import Count, Prefetch
 from rest_framework import viewsets
@@ -14,12 +14,12 @@ from reservations.models import Reservation
 
 class GuestViewSet(viewsets.ModelViewSet):
     """
-    Misafir profilleri için optimize edilmiş CRUD endpoint'i.
-    
-    N+1 Zırhı:
-    - total_stays: Misafirin toplam rezervasyon sayısını SQL seviyesinde Count() ile toplar.
-    - reservations & room: Geçmiş konaklamaları ve kaldıkları odaları Prefetch + select_related
-      ile sadece 2 sorguda belleğe alır.
+    Optimized CRUD endpoint for guest profiles.
+
+    N+1 protection:
+    - total_stays: Aggregates the guest's total reservation count at the SQL level with Count().
+    - reservations & room: Loads past stays and their rooms into memory with Prefetch + select_related
+      using only 2 queries.
     """
     serializer_class = GuestSerializer
     permission_classes = [IsReceptionOrAdmin]

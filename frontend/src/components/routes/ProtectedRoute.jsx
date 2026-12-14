@@ -1,8 +1,7 @@
 /**
- * Route Guard yapılan dosyadır.
- * Kullanıcı giriş yapmış mı?, admin mi?, misafir mi? bakarak
- * yetkili sayfaya girebilir mi giremez gibi gibi korumaları yapar.
- * Koruma kalkanıdır. 
+ * Route guard component.
+ * Checks whether the user is logged in and has the required role
+ * to access a page, and blocks access otherwise.
  */
 
 import { Navigate, Outlet } from 'react-router-dom'
@@ -13,7 +12,7 @@ const ProtectedRoute = ({ allowedRoles = [] }) => {
   const { user } = useAuth();
   
   if (!user) {
-    return <Navigate to="/login" replace />; // replace logine geri attırıyor.
+    return <Navigate to="/login" replace />; // replace: prevents navigating back to the protected page.
   }
 
   if (allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {

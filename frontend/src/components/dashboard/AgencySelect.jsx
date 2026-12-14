@@ -1,10 +1,10 @@
 /**
- * AgencySelect (Dinamik Acenta Seçici)
- * - Acenta listesini useAgencies ile backend'den çeker (sabit enum yok).
- * - "+" butonu ile satır içi yeni acenta ekleme akışını açar; başarıda yeni acenta otomatik seçilir.
- * - Bileşen bir <form> İÇERMEZ: NewReservationModal ve ReservationCardModal form içinde kullanılabilir
- *   (iç içe form geçersizdir). Enter ile ekleme, Escape ile iptal desteklenir.
- * - value: acentanın PK'si (number) veya null. onChange: PK (number) ya da null iletir.
+ * AgencySelect (dynamic agency selector)
+ * - Fetches the agency list from the backend via useAgencies (no hardcoded enum).
+ * - The "+" button opens an inline flow to add a new agency; on success, the new agency is selected automatically.
+ * - The component does NOT contain a <form>: NewReservationModal and ReservationCardModal can use it inside a form
+ *   (nested forms are invalid). Enter adds, Escape cancels.
+ * - value: the agency's PK (number) or null. onChange: passes the PK (number) or null.
  */
 
 import { useState } from 'react';
@@ -24,40 +24,40 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
     const { data: agencies, isLoading } = useAgencies();
 
     const [isAdding, setIsAdding] = useState(false);
-    const [draftName, setDraftName] = useState(''); // yeni eklenen acentanın metin kutusundaki metin
+    const [draftName, setDraftName] = useState(''); // Text in the input box for the new agency
 
-    // Oluşturma başarılıysa yeni acentayı otomatik seç ve ekleme satırını kapat
+    // On successful creation, auto-select the new agency and close the add row
     const createMutation = useCreateAgency((createdAgency) => {
         onChange(createdAgency.id);
         setIsAdding(false);
         setDraftName('');
     });
 
-    const selectedId = value ?? ''; // default değer boş gelirse empty string döner
+    const selectedId = value ?? ''; // Falls back to an empty string when no default value is provided
 
-    // Seçili acenta aktif listede yoksa (ör. sonradan pasife alındı) yine de gösterilir.
+    // If the selected agency is no longer in the active list (e.g. later deactivated), it is still displayed.
     const isUnlisted = Boolean(selectedId) && !agencies?.some((agency) => agency.id === selectedId);
 
-    const handleSelectChange = (e) => { // seçilen verinin gönderimini yönetir.
+    const handleSelectChange = (e) => { // Handles forwarding the selected value.
         const raw = e.target.value;
         onChange(raw === '' ? null : Number(raw));
     };
 
-    const openAdd = () => { // '+' butonuna bastığımızda ekleme modunu açar
+    const openAdd = () => { // Opens add mode when the '+' button is clicked
         setDraftName('');
         setIsAdding(true);
     };
 
-    const cancelAdd = () => { // 'X' butonuna bastığımızda çağırırız, metin kutusunu temizler ve kapatır.
+    const cancelAdd = () => { // Called when the 'X' button is clicked; clears the text box and closes it.
         setDraftName('');
         setIsAdding(false);
     };
 
-    const submitAdd = () => { // onay '✓' butonuna bastığımızda çağırırız.
+    const submitAdd = () => { // Called when the confirm '✓' button is clicked.
         if (createMutation.isPending) return;
         const normalized = draftName.trim().replace(/\s+/g, ' ');
         if (normalized.length < MIN_NAME_LENGTH) {
-            toast.error(`Acenta adı en az ${MIN_NAME_LENGTH} karakter olmalıdır.`);
+            toast.error(`Agency name must be at least ${MIN_NAME_LENGTH} characters long.`);
             return;
         }
         createMutation.mutate(normalized);
@@ -82,7 +82,7 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
                     onKeyDown={handleAddKeyDown}
-                    placeholder="Yeni acenta adı"
+                    placeholder="New agency name"
                     maxLength={MAX_NAME_LENGTH}
                     disabled={createMutation.isPending}
                     className={INPUT_CLASS}
@@ -91,8 +91,8 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                     type="button"
                     onClick={submitAdd}
                     disabled={createMutation.isPending}
-                    title="Acentayı ekle"
-                    aria-label="Acentayı ekle"
+                    title="Add agency"
+                    aria-label="Add agency"
                     className={ICON_BTN_PRIMARY}
                 >
                     {createMutation.isPending
@@ -103,8 +103,8 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                     type="button"
                     onClick={cancelAdd}
                     disabled={createMutation.isPending}
-                    title="Vazgeç"
-                    aria-label="Vazgeç"
+                    title="Cancel"
+                    aria-label="Cancel"
                     className={ICON_BTN}
                 >
                     <X size={15} strokeWidth={1.75} />
@@ -122,7 +122,7 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                 className={`${SELECT_CLASS} min-w-0 flex-1`}
             >
                 <option value="">
-                    {isLoading ? 'Yükleniyor...' : 'Varsayılan (Walk-in)'}
+                    {isLoading ? 'Loading...' : 'Default (Walk-in)'}
                 </option>
                 {agencies?.map((agency) => (
                     <option key={agency.id} value={agency.id}>
@@ -131,7 +131,7 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                 ))}
                 {isUnlisted && (
                     <option value={selectedId}>
-                        {fallbackLabel || `Pasif acenta (#${selectedId})`}
+                        {fallbackLabel || `Inactive agency (#${selectedId})`}
                     </option>
                 )}
             </select>
@@ -139,8 +139,8 @@ const AgencySelect = ({ value, onChange, disabled = false, fallbackLabel = null 
                 type="button"
                 onClick={openAdd}
                 disabled={disabled}
-                title="Yeni acenta ekle"
-                aria-label="Yeni acenta ekle"
+                title="Add new agency"
+                aria-label="Add new agency"
                 className={ICON_BTN}
             >
                 <Plus size={16} strokeWidth={1.75} />

@@ -1,14 +1,14 @@
 """
-Rezervasyon modülünün okuma (Dashboard) ve yazma (Create/Update) serializer katmanıdır.
+Serializer layer for the reservation module: read (Dashboard) and write (Create/Update).
 
-Misafir verisi mimarisi:
-- Ortak Guest profili yalnızca kimlik kaydıdır (GuestService.resolve_guest ile çözülür, güncellenmez).
-- Rezervasyonda gösterilen misafir verisi, rezervasyona özel snapshot ile profilin birleşimidir
-  (guest_snapshot.merged_view). Böylece bir rezervasyondaki değişiklik diğerlerine sızmaz.
+Guest data architecture:
+- The shared Guest profile is an identity record only (resolved with GuestService.resolve_guest, not updated).
+- The guest data shown on a reservation is the merge of the reservation-specific snapshot and the profile
+  (guest_snapshot.merged_view). This way a change on one reservation does not leak into others.
 
-Acenta:
-- Acenta bir PK (Agency) olarak taşınır. Yeni kayıtta acenta verilmezse varsayılan acenta atanır.
-- AgencySerializer, acenta oluşturma ucunda büyük-küçük harf duyarsız tekillik doğrular.
+Agency:
+- The agency is carried as a PK (Agency). If no agency is given for a new record, the default agency is assigned.
+- AgencySerializer validates case-insensitive uniqueness on the agency creation endpoint.
 """
 
 from typing import Any, Optional
@@ -29,14 +29,14 @@ from .services import ReservationGuestSnapshotService
 
 
 def _serialize_accompanying(obj: Reservation) -> list[dict[str, Any]]:
-    # selectors.py içindeki Prefetch önbelleğini kullanır (ek sorgu yok).
+    # Uses the Prefetch cache from selectors.py (no extra query).
     return [merged_view(link.guest, link.snapshot) for link in obj.accompanying_links.all()]
 
 
 class AgencySerializer(serializers.ModelSerializer):
     """
-    Dinamik acenta listeleme ve oluşturma serializer'ı.
-    Aynı isim (boşluk ve büyük-küçük harf farkı gözetilmeden) tekrar girilirse 400 döner.
+    Serializer for listing and creating dynamic agencies.
+    If the same name is entered again (regardless of whitespace and letter case), a 400 is returned.
     """
 
     class Meta:
@@ -47,22 +47,22 @@ class AgencySerializer(serializers.ModelSerializer):
     def validate_name(self, value: str) -> str:
         normalized = Agency.normalize_name(value)
         if len(normalized) < 2:
-            raise serializers.ValidationError("Acenta adı en az 2 karakter olmalıdır.")
+            raise serializers.ValidationError("Agency name must be at least 2 characters long.")
 
         duplicate_qs = Agency.objects.filter(name__iexact=normalized)
         if self.instance is not None:
             duplicate_qs = duplicate_qs.exclude(pk=self.instance.pk)
         if duplicate_qs.exists():
-            raise serializers.ValidationError(f"'{normalized}' adlı bir acenta zaten kayıtlı.")
+            raise serializers.ValidationError(f"An agency named '{normalized}' is already registered.")
 
         return normalized
 
 
 class ReservationGuestEditSerializer(serializers.Serializer):
     """
-    Rezervasyon içinden misafir düzenleme girdisi (PATCH .../guest/ ve .../accompanying-guests/{id}/).
-    Tüm alanlar opsiyoneldir; yalnızca gönderilen anahtarlar işlenir (null dahil).
-    Ortak Guest modelinin unique doğrulayıcıları bilinçli olarak YOKTUR: bu girdi profile yazılmaz.
+    Input for guest edits from within a reservation (PATCH .../guest/ and .../accompanying-guests/{id}/).
+    All fields are optional; only the keys sent are processed (including null).
+    The shared Guest model's unique validators are intentionally NOT applied: this input is not written to the profile.
     """
 
     id = serializers.IntegerField(required=False, allow_null=True)
@@ -82,26 +82,26 @@ class ReservationGuestEditSerializer(serializers.Serializer):
 
 class DashboardReservationSerializer(serializers.ModelSerializer):
     """
-    Resepsiyon panosu için optimize edilmiş salt-okunur (read-only) serializer.
-    İlişkili verileri düzleştirerek (flatten) frontend'e hazır hale getirir.
-    Floating (Blokajsız) rezervasyonları destekler.
+    Read-only serializer optimized for the front-desk dashboard.
+    Flattens related data so it is ready for the frontend.
+    Supports floating (unblocked) reservations.
     """
 
     guest = serializers.SerializerMethodField()
     guest_full_name = serializers.SerializerMethodField()
     guest_phone = serializers.SerializerMethodField()
 
-    # Blokaj (Fiziksel Oda) ve Durumu (Housekeeping Statüsü) - Floating rezervasyonlarda null gelir
+    # Block (physical room) and its status (housekeeping status) - null for floating reservations
     room_number = serializers.CharField(source="room.room_number", read_only=True, allow_null=True)
     room_status = serializers.CharField(source="room.status", read_only=True, allow_null=True)
 
-    # Satın Alınan Oda Tipi - Envanter ve Kapasite için zorunludur
+    # Booked room type - required for inventory and capacity
     booked_room_type_code = serializers.CharField(source="booked_room_type.code", read_only=True)
     booked_room_type_name = serializers.CharField(source="booked_room_type.name", read_only=True)
 
     status_display = serializers.CharField(source="get_status_display", read_only=True)
 
-    # Acenta: agency = PK (filtre/form için), agency_display = görünen ad (tablo için)
+    # Agency: agency = PK (for filter/form), agency_display = display name (for the table)
     agency_display = serializers.CharField(source="agency.name", read_only=True)
 
     accompanying_guests = serializers.SerializerMethodField()
@@ -145,32 +145,32 @@ class DashboardReservationSerializer(serializers.ModelSerializer):
         return _serialize_accompanying(obj)
 
     def get_total_guest_count(self, obj: Reservation) -> int:
-        # Prefetch önbelleğini kullanarak ekstra COUNT(*) sorgusunu önler
+        # Uses the Prefetch cache to avoid an extra COUNT(*) query
         return 1 + len(obj.accompanying_links.all())
 
 
 class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
     """
-    Yeni rezervasyon oluşturma ve güncelleme için yazma (write) serializer'ı.
-    Havuzda bekleyen (Floating/Blokajsız) rezervasyonları ve kısmi (PATCH) güncellemeleri destekler.
-    Misafir verisi ortak profile DEĞİL, rezervasyonun snapshot alanlarına yazılır.
+    Write serializer for creating and updating reservations.
+    Supports floating (unblocked) pool reservations and partial (PATCH) updates.
+    Guest data is written to the reservation's snapshot fields, NOT to the shared profile.
     """
     guest_matched: bool = False
     accompanying_guests_matched: bool = False
     guest = GuestSummarySerializer(required=False)
     accompanying_guests = GuestSummarySerializer(many=True, required=False)
 
-    # Satın alınan oda tipi (Yeni kayıtta zorunlu; PATCH'te instance üzerinden korunur)
+    # Booked room type (required for a new record; preserved from the instance on PATCH)
     booked_room_type_id = serializers.PrimaryKeyRelatedField(
         queryset=RoomType.objects.all(), source="booked_room_type", required=False
     )
 
-    # Fiziksel oda (Opsiyonel: Rezervasyon havuzda bekleyebilir)
+    # Physical room (optional: the reservation may remain in the pool)
     room_id = serializers.PrimaryKeyRelatedField(
         queryset=Room.objects.all(), source="room", required=False, allow_null=True
     )
 
-    # Acenta (PK). Yeni kayıtta boş bırakılırsa Agency.get_default() atanır.
+    # Agency (PK). If left empty for a new record, Agency.get_default() is assigned.
     agency = serializers.PrimaryKeyRelatedField(
         queryset=Agency.objects.filter(is_active=True), required=False
     )
@@ -196,64 +196,65 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        """PMS İş Kuralları (Business Logic) Doğrulamaları"""
+        """PMS Business Logic Validations"""
         current_date = HotelSettings.get_current_date()
         formatted_sys_date = current_date.strftime("%d.%m.%Y")
         check_in_date = attrs.get("check_in_date", getattr(self.instance, "check_in_date", None))
 
-        # KURAL 0: Yeni rezervasyon sistem tarihinden önceye açılamaz
+        # RULE 0: A new reservation cannot be opened before the system date.
         if not self.instance and check_in_date and check_in_date < current_date:
             raise serializers.ValidationError({
                 "check_in_date": (
-                    f"Geçmiş tarihte rezervasyon oluşturulamaz. "
-                    f"Giriş tarihi otel sistem gününden ({formatted_sys_date}) önce olamaz."
+                    f"Reservations cannot be created in the past. "
+                    f"The check-in date cannot be before the hotel's system date ({formatted_sys_date})."
                 )
             })
 
-        # Acenta: yeni kayıtta gönderilmediyse varsayılan acentayı ata (Walk-in / ilk aktif)
+        # Agency: if not sent for a new record, assign the default agency (Walk-in / first active)
         if not self.instance and "agency" not in attrs:
             default_agency = Agency.get_default()
             if not default_agency:
-                raise serializers.ValidationError({"agency": "Aktif bir acenta bulunamadı."})
+                raise serializers.ValidationError({"agency": "No active agency found."})
             attrs["agency"] = default_agency
 
         booked_room_type = attrs.get("booked_room_type", getattr(self.instance, "booked_room_type", None))
         if not booked_room_type:
             raise serializers.ValidationError({
-                "booked_room_type_id": "Satın alınan oda tipi belirtilmelidir."
+                "booked_room_type_id": "The booked room type must be specified."
             })
 
         status = attrs.get("status", getattr(self.instance, "status", ReservationStatus.RESERVED))
         room: Optional[Room] = attrs.get("room", getattr(self.instance, "room", None))
 
-        # KURAL 1: İçeride konaklayan (IN_HOUSE) misafir havuzda (blokajsız) bırakılamaz.
+        # RULE 1: An in-house (IN_HOUSE) guest cannot be left in the pool (without a block).
         if status == ReservationStatus.IN_HOUSE and not room:
             raise serializers.ValidationError({
-                "room_id": "Konaklayan (IN_HOUSE) bir misafirin oda blokajı kaldırılamaz."
+                "room_id": "The room block of an in-house (IN_HOUSE) guest cannot be removed."
             })
 
-        # KURAL 2: Arızalı (OOO) veya pasif bir odaya doğrudan blokaj atılamaz.
+        # RULE 2: A block cannot be assigned directly to an out-of-order (OOO) or inactive room.
         if room and (room.status == RoomStatus.OOO or not room.is_active):
             raise serializers.ValidationError({
                 "room_id": (
-                    f"Oda {room.room_number} arızalı (OOO) veya kullanım dışı olduğu için blokaj atılamaz."
+                    f"A block cannot be assigned to room {room.room_number} because it is "
+                    f"out of order (OOO) or out of service."
                 )
             })
 
         return attrs
 
     # ------------------------------------------------------------------
-    # Misafir çözümleme (create & update ortak kullanım)
+    # Guest resolution (shared by create and update)
     # ------------------------------------------------------------------
 
     def _resolve_accompanying_guests(
         self, accompanying_data: list[dict[str, Any]], main_guest_id: int
     ) -> tuple[list[tuple[Guest, dict[str, Any]]], bool]:
         """
-        Ek misafirleri GuestService.resolve_guest ile çözer (profile yazmaz); ana misafirle aynı
-        kayıtları ve listedeki mükerrerleri eler. Çakışmada indeks bilgisini ekleyip yeniden
-        fırlatır; transaction çağıran @transaction.atomic metotta rollback edilir.
-        Dönüş: (profil, formdan gelen veri) çiftleri; snapshot servis katmanında üretilir.
+        Resolves accompanying guests with GuestService.resolve_guest (does not write to the profile); drops
+        records identical to the main guest and duplicates within the list. On conflict, adds the index
+        information and re-raises; the transaction is rolled back by the calling @transaction.atomic method.
+        Returns: (profile, form data) pairs; the snapshot is produced in the service layer.
         """
         unique: dict[int, tuple[Guest, dict[str, Any]]] = {}
         accompanying_matched = False
@@ -266,11 +267,11 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
                     detail=f"accompanying_guests[{index}]: {exc.detail}",
                     existing_guest=exc.existing_guest,
                 ) from exc
-            # En az bir ek misafir mevcut profile eşleştiyse bayrağı aktif tut
+            # Keep the flag active if at least one accompanying guest matched an existing profile
             if matched:
                 accompanying_matched = True
 
-            # Ana misafirle aynı kayıt ve listedeki mükerrerler sessizce atlanır
+            # Records identical to the main guest and duplicates in the list are silently skipped
             if guest.id == main_guest_id or guest.id in unique:
                 continue
             unique[guest.id] = (guest, dict(acc_data))
@@ -278,7 +279,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         return list(unique.values()), accompanying_matched
 
     # ------------------------------------------------------------------
-    # Yazma işlemleri
+    # Write operations
     # ------------------------------------------------------------------
 
     @transaction.atomic
@@ -288,9 +289,9 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         accompanying_data = validated_data.pop("accompanying_guests", None) or []
 
         if not guest_data:
-            raise serializers.ValidationError({"guest": "Ana misafir bilgileri eksiksiz girilmelidir."})
+            raise serializers.ValidationError({"guest": "Main guest details must be entered completely."})
 
-        # GuestIdentityConflict yakalanmaz; atomic tüm yazımları geri alır, API 409 döner.
+        # GuestIdentityConflict is not caught here; atomic rolls back all writes and the API returns 409.
         main_guest, main_guest_matched = GuestService.resolve_guest(guest_data)
         self.guest_matched = main_guest_matched
         validated_data["guest"] = main_guest
@@ -313,7 +314,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
     def update(self, instance: Reservation, validated_data: dict[str, Any]) -> Reservation:
         self.accompanying_guests_matched = False
         guest_data = validated_data.pop("guest", None)
-        # None: alan gönderilmedi (dokunma). []: tüm ek misafirleri temizle.
+        # None: field not sent (leave untouched). []: clear all accompanying guests.
         accompanying_data = validated_data.pop("accompanying_guests", None)
 
         if guest_data:
@@ -342,7 +343,7 @@ class ReservationCreateUpdateSerializer(serializers.ModelSerializer):
         return reservation
 
     def to_representation(self, instance: Reservation) -> dict[str, Any]:
-        """Yanıtta da profil değil, rezervasyona özel (snapshot'lı) misafir verisi döner."""
+        """The response also returns the reservation-specific (snapshot-based) guest data, not the profile."""
         data = super().to_representation(instance)
         data["guest"] = merged_view(instance.guest, instance.guest_snapshot)
         data["accompanying_guests"] = [

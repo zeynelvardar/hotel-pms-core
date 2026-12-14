@@ -1,5 +1,5 @@
-# Oda ve oda tipleri modülü için DRF DefaultRouter kullanarak otomatik RESTful 
-# CRUD URL uç noktalarını (endpoints) tanımlayan yönlendirme haritası.
+# URL routing map that uses DRF's DefaultRouter to define the automatic RESTful
+# CRUD endpoints for the rooms and room types module.
 
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter

@@ -1,35 +1,34 @@
-# Django'da accounts/models.py dosyası, genellikle kullanıcılara, 
-# kimlik doğrulamaya ve profil yönetimine ait veritabanı 
-# tablolarının (models) tanımlandığı yerdir.
+# In Django, accounts/models.py is where the database tables
+# (models) for users, authentication and profile management are defined.
 
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
 
 
 class UserRole(models.TextChoices):
-    ADMIN = "ADMIN", "Yönetici"
-    RECEPTION = "RECEPTION", "Resepsiyonist"
-    HOUSEKEEPING = "HOUSEKEEPING", "Kat Hizmetleri"
+    ADMIN = "ADMIN", "Administrator"
+    RECEPTION = "RECEPTION", "Receptionist"
+    HOUSEKEEPING = "HOUSEKEEPING", "Housekeeping"
 
 
 class User(AbstractUser):
     """
-    Otel PMS özel kullanıcı modeli.
-    Email zorunlu ve tekildir. Rol bazlı yetkilendirme sağlar.
+    Custom user model for the hotel PMS.
+    Email is required and unique. Provides role-based authorization.
     """
-    email = models.EmailField(unique=True, verbose_name="E-Posta Adresi")
+    email = models.EmailField(unique=True, verbose_name="Email Address")
     role = models.CharField(
         max_length=20,
         choices=UserRole.choices,
         default=UserRole.RECEPTION,
-        verbose_name="Kullanıcı Rolü",
+        verbose_name="User Role",
         db_index=True,
     )
     phone_number = models.CharField(
         max_length=20,
         blank=True,
         null=True,
-        verbose_name="Telefon Numarası",
+        verbose_name="Phone Number",
     )
 
     objects = UserManager()
@@ -39,8 +38,8 @@ class User(AbstractUser):
     REQUIRED_FIELDS = ["email", "role"]
 
     class Meta:
-        verbose_name = "Kullanıcı"
-        verbose_name_plural = "Kullanıcılar"
+        verbose_name = "User"
+        verbose_name_plural = "Users"
         ordering = ["-date_joined"]
 
     def __str__(self) -> str:

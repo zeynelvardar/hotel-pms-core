@@ -1,7 +1,7 @@
 /**
- * React projelerinde Tailwind CSS sınıflarının tarayıcının
- * anlayabileceği saf CSS kodlarına dönüştürmek ve optimize 
- * etmek için Vite derleyicise talimat veren konfigürasyon dosyasıdır.
+ * PostCSS configuration that instructs the Vite compiler to convert
+ * Tailwind CSS classes into plain CSS the browser can understand, and to optimize them,
+ * in React projects.
  */
 
 export default {

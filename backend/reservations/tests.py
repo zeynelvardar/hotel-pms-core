@@ -15,7 +15,7 @@ from guests.models import Guest
 from rooms.models import Room, RoomStatus, RoomType
 from .models import Agency, HotelSettings, Reservation, ReservationStatus
 
-# Geçerli TCKN algoritması üreten yardımcı sabitler (10. ve 11. hane doğrulamalı)
+# Helper constants that generate valid TCKN (Turkish national ID) checksums (validated 10th and 11th digits)
 VALID_TCKN_PRIMARY = "13579246816"
 VALID_TCKN_SECONDARY = "10000000146"
 VALID_TCKN_THIRD = "24681357994"
@@ -52,7 +52,7 @@ class ReservationConcurrencyTests(TestCase):
         self.system_date = HotelSettings.get_current_date()
 
     def test_floating_reservation_creation(self) -> None:
-        """Blokajsız (Floating / room=None) rezervasyonlar GiST çakışma kısıtına takılmadan oluşabilmelidir."""
+        """Unassigned (Floating / room=None) reservations must be creatable without hitting the GiST overlap constraint."""
         res1 = Reservation.objects.create(
             guest=self.guest1,
             booked_room_type=self.room_type,
@@ -78,7 +78,7 @@ class ReservationConcurrencyTests(TestCase):
         self.assertIsNone(res1.room)
 
     def test_overlapping_reservations_are_blocked(self) -> None:
-        """Aynı fiziksel odaya atanan ve tarihleri çakışan rezervasyonlar engellenmelidir."""
+        """Reservations with overlapping dates assigned to the same physical room must be blocked."""
         Reservation.objects.create(
             guest=self.guest1,
             booked_room_type=self.room_type,
@@ -105,12 +105,12 @@ class ReservationConcurrencyTests(TestCase):
             overlapping_res.save()
 
         self.assertIn(
-            "mevcut bir rezervasyon",
+            "existing reservation",
             context.exception.message_dict.get("check_in_date", [""])[0],
         )
 
     def test_day_use_overlap_is_blocked(self) -> None:
-        """Aynı gün için ikinci bir tek gecelik konaklama çakışması engellenmelidir."""
+        """A second one-night stay overlapping on the same day must be blocked."""
         Reservation.objects.create(
             guest=self.guest1,
             booked_room_type=self.room_type,
@@ -137,7 +137,7 @@ class ReservationConcurrencyTests(TestCase):
             day_use_overlap.save()
 
     def test_back_to_back_reservations_are_allowed(self) -> None:
-        """Bir misafirin çıkış günü diğer misafirin giriş yapmasına izin verilmelidir."""
+        """A guest's check-out day must allow another guest to check in on that same day."""
         Reservation.objects.create(
             guest=self.guest1,
             booked_room_type=self.room_type,
@@ -215,7 +215,7 @@ class ReservationDashBoardApiTests(APITestCase):
         )
 
     def test_dashboard_endpoints_and_n_plus_one(self) -> None:
-        """Dashboard API endpoint'leri doğru veriyi döndürmeli ve sabit sorgu bütçesini aşmamalıdır."""
+        """Dashboard API endpoints must return correct data and stay within a fixed query budget."""
         self.client.force_authenticate(user=self.receptionist)
 
         with self.assertNumQueries(4):
@@ -266,7 +266,7 @@ class ReservationActionApiTests(APITestCase):
         self.client.force_authenticate(user=self.receptionist)
 
     def test_cannot_checkin_floating_reservation(self) -> None:
-        """Havuzdaki (Blokajsız) rezervasyonun doğrudan Check-in yapılması engellenmelidir."""
+        """A pool (unblocked) reservation must not be checked in directly."""
         res = Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
@@ -283,10 +283,10 @@ class ReservationActionApiTests(APITestCase):
         response: Response = cast(Response, raw_response)
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("önce odaya blokaj atılmalıdır", str(response.data))
+        self.assertIn("A room block must be assigned before check-in", str(response.data))
 
     def test_room_assignment_and_unassignment_rules(self) -> None:
-        """RESERVED statüsünde blokaj kaldırılabilir; IN_HOUSE statüsünde oda değişimi yapılır ama kaldırılamaz."""
+        """A block can be removed in RESERVED status; in IN_HOUSE status the room can be changed but not removed."""
         res = Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
@@ -319,7 +319,7 @@ class ReservationActionApiTests(APITestCase):
         self.assertEqual(res.room_id, self.room_alt.pk)
 
     def test_successful_check_in_and_check_out(self) -> None:
-        """Check-in ve Check-out işlemlerinin hem rezervasyon hem de ODA statüsünü (OC/VD) güncellediğini doğrular."""
+        """Verifies that check-in and check-out update both the reservation and the ROOM status (OC/VD)."""
         res = Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
@@ -374,7 +374,7 @@ class ReservationActionApiTests(APITestCase):
         self.assertIn("IN_HOUSE", str(response.data))
 
     def test_cancel_reservation(self) -> None:
-        """Bekleyen bir rezervasyonun iptal işlemini doğrular."""
+        """Verifies the cancellation of a pending reservation."""
         res = Reservation.objects.create(
             guest=self.guest,
             booked_room_type=self.room_type,
@@ -439,7 +439,7 @@ class ReservationGuestApiTests(APITestCase):
         return payload
 
     def test_same_tckn_different_name_returns_409_and_does_not_mutate_guest(self) -> None:
-        """Aynı TCKN + farklı isim -> 409 döner, mevcut Guest kaydı ve rezervasyon oluşumu değişmez."""
+        """Same TCKN + different name -> 409 is returned; the existing Guest record and reservation creation are unchanged."""
         initial_guest_count = Guest.objects.count()
         initial_res_count = Reservation.objects.count()
         create_url = reverse("reservations:reservation-list")
@@ -460,14 +460,14 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(self.main_guest.first_name, "Ali")
         self.assertEqual(self.main_guest.last_name, "Yücel")
 
-        # KVKK: Tam TCKN yanıtta yer almamalı, maskelenmiş formatta dönmeli
+        # Privacy (KVKK): the full TCKN must not appear in the response; it must be returned masked
         existing_guest = cast(dict[str, Any], response.data).get("existing_guest", {})
         self.assertNotIn(VALID_TCKN_PRIMARY, str(response.data))
         if isinstance(existing_guest, dict) and "tc_no" in existing_guest:
             self.assertTrue(str(existing_guest["tc_no"]).startswith("***"))
 
     def test_same_tckn_same_name_links_existing_guest_without_creating_new(self) -> None:
-        """Aynı TCKN + aynı isim -> mevcut Guest kaydına bağlanır, yeni Guest satırı oluşmaz."""
+        """Same TCKN + same name -> linked to the existing Guest record; no new Guest row is created."""
         initial_guest_count = Guest.objects.count()
         create_url = reverse("reservations:reservation-list")
 
@@ -488,7 +488,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(created_res.guest_id, self.main_guest.pk)
 
     def test_link_by_guest_id_ignores_name_and_does_not_mutate_record(self) -> None:
-        """guest.id ile bağlama -> kayıt güncellenmez, payload'daki farklı isim yok sayılır."""
+        """Linking by guest.id -> record is not updated; the different name in the payload is ignored."""
         initial_guest_count = Guest.objects.count()
         create_url = reverse("reservations:reservation-list")
 
@@ -514,7 +514,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(created_res.guest_id, self.main_guest.pk)
 
     def test_new_guest_with_unique_tckn_is_created_normally(self) -> None:
-        """Benzersiz geçerli TCKN ile yeni misafir ve rezervasyon normal şekilde oluşturulur."""
+        """A new guest and reservation with a unique valid TCKN are created normally."""
         initial_guest_count = Guest.objects.count()
         create_url = reverse("reservations:reservation-list")
 
@@ -536,7 +536,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(new_guest.last_name, "Demir")
 
     def test_previous_reservations_guest_name_unchanged_after_new_reservation(self) -> None:
-        """Regresyon: Yeni rezervasyon oluşturulduktan sonra eski rezervasyonların misafir adı değişmez."""
+        """Regression: after a new reservation is created, the guest name on old reservations does not change."""
         old_reservation = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -565,7 +565,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(old_reservation.guest.last_name, "Yücel")
 
     def test_invalid_tckn_algorithm_returns_400_not_500(self) -> None:
-        """Geçersiz TCKN algoritması 400 döndürmeli, 500 sunucu hatasına düşmemelidir."""
+        """An invalid TCKN checksum must return 400, not fall through to a 500 server error."""
         initial_guest_count = Guest.objects.count()
         create_url = reverse("reservations:reservation-list")
 
@@ -583,7 +583,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(Guest.objects.count(), initial_guest_count)
 
     def test_add_accompanying_guest_reserved_and_in_house(self) -> None:
-        """RESERVED ve IN_HOUSE statüsündeki rezervasyonlara ek misafir ekleme başarılı olmalıdır."""
+        """Adding an accompanying guest to RESERVED and IN_HOUSE reservations must succeed."""
         for res_status in [ReservationStatus.RESERVED, ReservationStatus.IN_HOUSE]:
             res = Reservation.objects.create(
                 guest=self.main_guest,
@@ -608,7 +608,7 @@ class ReservationGuestApiTests(APITestCase):
             self.assertEqual(res.accompanying_guests.count(), 1)
 
     def test_add_accompanying_guest_to_closed_statuses_fails(self) -> None:
-        """CHECKED_OUT, CANCELLED, NO_SHOW için ek misafir ekleme 400 dönmeli ve liste değişmemelidir."""
+        """Adding an accompanying guest to CHECKED_OUT, CANCELLED, or NO_SHOW must return 400 and leave the list unchanged."""
         for closed_st in [
             ReservationStatus.CHECKED_OUT,
             ReservationStatus.CANCELLED,
@@ -637,7 +637,7 @@ class ReservationGuestApiTests(APITestCase):
             self.assertEqual(res.accompanying_guests.count(), 0)
 
     def test_add_guest_with_empty_id_creates_new_guest(self) -> None:
-        """Kimlik numarası boş olan misafir ekleme başarılı olmalı ve yeni Guest satırı oluşmalıdır."""
+        """Adding a guest with no ID number must succeed and create a new Guest row."""
         res = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -660,7 +660,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(Guest.objects.count(), initial_count + 1)
 
     def test_add_existing_guest_by_tc_links_existing_profile(self) -> None:
-        """Mevcut TC'li misafir ekleme -> yeni Guest satırı oluşmuyor, mevcut profil bağlanıyor."""
+        """Adding a guest with an existing TC -> no new Guest row is created; the existing profile is linked."""
         existing_guest = Guest.objects.create(
             first_name="Existing",
             last_name="Person",
@@ -692,7 +692,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertIn(existing_guest, res.accompanying_guests.all())
 
     def test_cannot_add_main_guest_as_accompanying_guest(self) -> None:
-        """Ana misafirin TC'siyle ekleme -> 400/409, ek misafir listesi değişmemiş."""
+        """Adding with the main guest's TC -> 400/409; the accompanying guest list is unchanged."""
         res = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -719,7 +719,7 @@ class ReservationGuestApiTests(APITestCase):
         self.assertEqual(res.accompanying_guests.count(), 0)
 
     def test_cannot_add_duplicate_accompanying_guest(self) -> None:
-        """Aynı misafiri ikinci kez ekleme -> 400/409."""
+        """Adding the same guest a second time -> 400/409."""
         res = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -747,7 +747,7 @@ class ReservationGuestApiTests(APITestCase):
         )
 
     def test_invalid_tckn_returns_400_and_no_new_guest(self) -> None:
-        """Geçersiz TCKN -> 400, veritabanında yeni Guest yok."""
+        """Invalid TCKN -> 400; no new Guest is created in the database."""
         res = Reservation.objects.create(
             guest=self.main_guest,
             booked_room_type=self.room_type,
@@ -772,7 +772,7 @@ class ReservationGuestApiTests(APITestCase):
 
 
 class ConcurrentGuestCreationTests(TransactionTestCase):
-    """Eşzamanlı isteklerde aynı TCKN için tek Guest kaydı oluştuğunu doğrular."""
+    """Verifies that concurrent requests with the same TCKN produce only one Guest record."""
 
     def setUp(self) -> None:
         self.user = User.objects.create_user(
@@ -812,7 +812,7 @@ class ConcurrentGuestCreationTests(TransactionTestCase):
         return response.status_code
 
     def test_two_concurrent_requests_with_same_tckn_create_single_guest(self) -> None:
-        """Aynı TCKN ile gelen iki eşzamanlı istekte veritabanında tek Guest kaydı kalmalıdır."""
+        """Two concurrent requests with the same TCKN must leave only one Guest record in the database."""
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = [
                 executor.submit(self._send_create_request, 1),
@@ -820,39 +820,39 @@ class ConcurrentGuestCreationTests(TransactionTestCase):
             ]
             statuses = [fut.result() for fut in as_completed(futures)]
 
-        # En az bir isteğin başarıyla oluştuğunu ve 500 dönmediğini kontrol et
+        # Check that at least one request succeeded and that no 500 was returned
         self.assertNotIn(status.HTTP_500_INTERNAL_SERVER_ERROR, statuses)
         self.assertIn(status.HTTP_201_CREATED, statuses)
         self.assertEqual(Guest.objects.filter(tc_no=VALID_TCKN_THIRD).count(), 1)
 
 
 # ==========================================
-# ACENTA (AGENCY) TESTLERİ
+# AGENCY TESTS
 # ==========================================
 
 class AgencyModelTests(TestCase):
     def test_name_is_normalized_on_save(self) -> None:
-        """Baştaki/sondaki ve ardışık boşluklar kayıttan önce temizlenmelidir."""
+        """Leading, trailing and consecutive whitespace must be cleaned up before saving."""
         agency = Agency.objects.create(name="  Coral   Travel  ")
         self.assertEqual(agency.name, "Coral Travel")
 
     def test_duplicate_name_case_insensitive_is_rejected(self) -> None:
-        """Büyük-küçük harf farkı olsa bile aynı isimli iki acenta oluşturulamamalıdır."""
+        """Two agencies with the same name must not be creatable, even with different letter case."""
         Agency.objects.create(name="Booking.com")
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 Agency.objects.create(name="BOOKING.COM")
 
     def test_get_default_prefers_active_walk_in(self) -> None:
-        """Varsayılan acenta aktif 'Münferit (Walk-in)' kaydıdır."""
+        """The default agency is the active 'Münferit (Walk-in)' record."""
         Agency.objects.create(name="Expedia")
         walk_in, _ = Agency.objects.get_or_create(name=Agency.WALK_IN_NAME)
         self.assertEqual(Agency.get_default(), walk_in)
 
     def test_get_default_falls_back_to_first_active_when_walk_in_missing(self) -> None:
-        """Walk-in yoksa ilk aktif acenta varsayılan olur; pasif acenta seçilmez."""
+        """If Walk-in is missing, the first active agency becomes the default; inactive agencies are never selected."""
         Agency.objects.filter(name__iexact=Agency.WALK_IN_NAME).delete()
-        Agency.objects.create(name="Pasif Acenta", is_active=False)
+        Agency.objects.create(name="Inactive Agency", is_active=False)
         first_active = Agency.objects.create(name="Expedia")
         self.assertEqual(Agency.get_default(), first_active)
 
@@ -871,40 +871,40 @@ class AgencyApiTests(APITestCase):
         self.list_url = reverse("reservations:agency-list")
 
     def test_list_returns_only_active_agencies(self) -> None:
-        """GET yalnızca aktif acentaları döndürmelidir."""
+        """GET must return only active agencies."""
         Agency.objects.create(name="Expedia")
-        Agency.objects.create(name="Eski Acenta", is_active=False)
+        Agency.objects.create(name="Old Agency", is_active=False)
 
         response = cast(Response, self.client.get(self.list_url))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         names = [item["name"] for item in response.data]
         self.assertIn("Expedia", names)
-        self.assertNotIn("Eski Acenta", names)
+        self.assertNotIn("Old Agency", names)
 
     def test_create_agency_returns_201(self) -> None:
-        """POST yeni bir acenta oluşturmalıdır."""
+        """POST must create a new agency."""
         response = cast(Response, self.client.post(self.list_url, {"name": "Odamax"}, format="json"))
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertTrue(Agency.objects.filter(name="Odamax", is_active=True).exists())
 
     def test_duplicate_name_ignoring_case_and_spaces_returns_400(self) -> None:
-        """Aynı isim (büyük-küçük harf ve boşluk farkı gözetilmeden) 400 döndürmelidir."""
+        """The same name (ignoring letter case and whitespace differences) must return 400."""
         Agency.objects.create(name="Booking.com")
         response = cast(
             Response,
             self.client.post(self.list_url, {"name": "  booking.COM "}, format="json"),
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("zaten kayıtlı", str(response.data))
+        self.assertIn("already registered", str(response.data))
         self.assertEqual(Agency.objects.filter(name__iexact="booking.com").count(), 1)
 
     def test_too_short_name_returns_400(self) -> None:
-        """Tek karakterli acenta adı kabul edilmemelidir."""
+        """A single-character agency name must not be accepted."""
         response = cast(Response, self.client.post(self.list_url, {"name": "A"}, format="json"))
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_reservation_without_agency_gets_default(self) -> None:
-        """Rezervasyonda acenta verilmezse varsayılan acenta atanmalıdır."""
+        """If no agency is given on a reservation, the default agency must be assigned."""
         room_type = RoomType.objects.create(name="Default", code="DEF", base_price=500)
         walk_in, _ = Agency.objects.get_or_create(name=Agency.WALK_IN_NAME)
         guest = Guest.objects.create(first_name="Varsayılan", last_name="Acenta", passport_no="DEFAG1")
@@ -970,7 +970,7 @@ class ReservationAgencyFilterTests(APITestCase):
         self.dashboard_url = reverse("reservations:reservation-dashboard")
 
     def test_agency_filter_matches_name_case_insensitively(self) -> None:
-        """agency filtresi acenta adı üzerinden, büyük-küçük harf duyarsız çalışmalıdır."""
+        """The agency filter must match on the agency name, case-insensitively."""
         response = cast(
             Response,
             self.client.get(self.dashboard_url, {"tab": "arrivals", "agency": "BOOK"}),
@@ -980,14 +980,14 @@ class ReservationAgencyFilterTests(APITestCase):
         self.assertEqual(ids, [self.res_booking.pk])
 
     def test_dashboard_row_exposes_agency_pk_and_display_name(self) -> None:
-        """Dashboard satırı acentanın PK'sini ve görünen adını taşımalıdır."""
+        """A dashboard row must carry the agency's PK and its display name."""
         response = cast(Response, self.client.get(self.dashboard_url, {"tab": "arrivals"}))
         row = next(r for r in response.data["results"] if r["id"] == self.res_expedia.pk)
         self.assertEqual(row["agency"], self.expedia.pk)
         self.assertEqual(row["agency_display"], "Expedia")
 
     def test_ordering_by_agency_name(self) -> None:
-        """agency sıralaması acenta adına göre yapılmalıdır."""
+        """Sorting by agency must sort by agency name."""
         response = cast(
             Response,
             self.client.get(self.dashboard_url, {"tab": "arrivals", "ordering": "agency"}),
@@ -996,7 +996,7 @@ class ReservationAgencyFilterTests(APITestCase):
         self.assertEqual(names, sorted(names))
 
     def test_agency_change_on_closed_reservation_is_blocked(self) -> None:
-        """Kapalı bir rezervasyonun acentası değiştirilememelidir (clean() kontrolü)."""
+        """The agency of a closed reservation must not be changeable (clean() check)."""
         closed = Reservation.objects.create(
             guest=self.guest_a,
             booked_room_type=self.room_type,

@@ -1,15 +1,15 @@
-// Desk ekibinin göreceği ana iskelet, yönetim kabuğudur.
+// Main application shell visible to the front desk team.
 
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { LayoutDashboard, BedDouble, BarChart3, LogOut } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 
-// DRY Prensibi: Sidebar menüsü ve üst sayfa başlığı tek merkezden yönetilir
+// DRY: Sidebar menu and page header title are managed from a single source
 const NAV_ITEMS = [
-  { to: '/', label: 'Front Desk', title: 'Operasyon Ekranı', icon: LayoutDashboard, end: true },
-  { to: '/rack', label: 'Room Rack', title: 'Oda Durum Panosu (Room Rack)', icon: BedDouble },
-  { to: '/forecast', label: 'Forecast', title: 'Doluluk Tahmini (Forecast)', icon: BarChart3 },
+  { to: '/', label: 'Front Desk', title: 'Front Desk Operations', icon: LayoutDashboard, end: true },
+  { to: '/rack', label: 'Room Rack', title: 'Room Status Board (Room Rack)', icon: BedDouble },
+  { to: '/forecast', label: 'Forecast', title: 'Occupancy Forecast', icon: BarChart3 },
 ];
 
 const MainLayout = () => {
@@ -18,7 +18,7 @@ const MainLayout = () => {
   const location = useLocation();
 
   const currentNavItem = NAV_ITEMS.find((item) => item.to === location.pathname);
-  const pageTitle = currentNavItem?.title || 'Operasyon Ekranı';
+  const pageTitle = currentNavItem?.title || 'Front Desk Operations';
 
   const handleLogout = () => {
     logout();
@@ -67,7 +67,7 @@ const MainLayout = () => {
             <button
               type="button"
               onClick={handleLogout}
-              title="Çıkış Yap"
+              title="Log out"
               className="inline-flex size-9 items-center justify-center rounded-lg text-ink-muted hover:bg-sunken hover:text-ink transition duration-150 motion-reduce:transition-none cursor-pointer"
             >
               <LogOut size={18} strokeWidth={1.75} />

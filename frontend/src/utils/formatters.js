@@ -1,12 +1,12 @@
 /**
- * Merkezi Tarih Biçimlendirme ve Yerel Tarih Hesaplama Yardımcıları (Pure Functions)
- * Tüm tarih işlemleri UTC saat dilimi kaymalarını önlemek için yerel takvim üzerinden yapılır.
+ * Central date formatting and local date calculation helpers (pure functions).
+ * All date operations use the local calendar to avoid UTC timezone shifts.
  */
 
-// Modül seviyesinde önbelleklenen Intl biçimlendiricileri (Döngü içi GC yükünü önler)
-const TR_SHORT_MONTH_FMT = new Intl.DateTimeFormat('tr-TR', { month: 'short' });
-const TR_SHORT_WEEKDAY_FMT = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
-const TR_FULL_DATE_FMT = new Intl.DateTimeFormat('tr-TR', {
+// Intl formatters cached at module level (avoids GC overhead inside loops)
+const SHORT_MONTH_FMT = new Intl.DateTimeFormat('en-GB', { month: 'short' });
+const SHORT_WEEKDAY_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
+const FULL_DATE_FMT = new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
     month: 'long',
     year: 'numeric',
@@ -14,7 +14,7 @@ const TR_FULL_DATE_FMT = new Intl.DateTimeFormat('tr-TR', {
 });
 
 /**
- * ISO tarih stringini (YYYY-MM-DD) UTC kayması olmadan yerel Date nesnesine çevirir.
+ * Converts an ISO date string (YYYY-MM-DD) into a local Date object without UTC shift.
  */
 export const parseLocalDate = (isoDate) => {
     if (!isoDate || typeof isoDate !== 'string') return null;
@@ -30,7 +30,7 @@ export const parseLocalDate = (isoDate) => {
 };
 
 /**
- * Yerel Date nesnesini ISO tarih stringine (YYYY-MM-DD) çevirir.
+ * Converts a local Date object into an ISO date string (YYYY-MM-DD).
  */
 export const toISODate = (dateObj) => {
     if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return '';
@@ -43,7 +43,7 @@ export const toISODate = (dateObj) => {
 };
 
 /**
- * Verilen ISO tarihe (YYYY-MM-DD) belirtilen gün sayısını ekler/çıkarır ve ISO string döner.
+ * Adds/subtracts the given number of days to an ISO date (YYYY-MM-DD) and returns an ISO string.
  */
 export const addDaysISO = (baseIsoDate, days) => {
     const date = parseLocalDate(baseIsoDate);
@@ -54,8 +54,8 @@ export const addDaysISO = (baseIsoDate, days) => {
 };
 
 /**
- * Verilen ISO tarihin bulunduğu ayın (veya monthOffset kadar kaydırılmış ayın)
- * ilk ve son gününü { start, end } ISO string formatında döner.
+ * Returns the first and last day of the month containing the given ISO date
+ * (or of the month shifted by monthOffset) as { start, end } ISO strings.
  */
 export const getMonthBounds = (baseIsoDate, monthOffset = 0) => {
     const base = parseLocalDate(baseIsoDate);
@@ -71,7 +71,7 @@ export const getMonthBounds = (baseIsoDate, monthOffset = 0) => {
 };
 
 /**
- * Forecast grafiği ve günlük döküm tablosu için zenginleştirilmiş tarih etiketleri üretir.
+ * Produces enriched date labels for the Forecast chart and daily breakdown table.
  */
 export const formatForecastDate = (isoDate) => {
     const date = parseLocalDate(isoDate);
@@ -85,21 +85,21 @@ export const formatForecastDate = (isoDate) => {
         };
     }
 
-    const dayOfWeek = date.getDay(); // 0: Pazar, 6: Cumartesi
+    const dayOfWeek = date.getDay(); // 0: Sunday, 6: Saturday
     const dayPadded = String(date.getDate()).padStart(2, '0');
     const monthPadded = String(date.getMonth() + 1).padStart(2, '0');
 
     return {
-        shortAxis: `${dayPadded} ${TR_SHORT_MONTH_FMT.format(date)}`,
+        shortAxis: `${dayPadded} ${SHORT_MONTH_FMT.format(date)}`,
         tableDate: `${dayPadded}.${monthPadded}.${date.getFullYear()}`,
-        weekdayShort: TR_SHORT_WEEKDAY_FMT.format(date),
-        fullFormatted: TR_FULL_DATE_FMT.format(date),
+        weekdayShort: SHORT_WEEKDAY_FMT.format(date),
+        fullFormatted: FULL_DATE_FMT.format(date),
         isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
     };
 };
 
 /**
- * ISO tarih stringini (YYYY-MM-DD) kullanıcı dostu DD-MM-YYYY formatına çevirir.
+ * Converts an ISO date string (YYYY-MM-DD) to a user-friendly DD-MM-YYYY format.
  */
 export const formatDate = (dateStr) => {
     if (!dateStr) return '-';
@@ -109,12 +109,12 @@ export const formatDate = (dateStr) => {
 };
 
 /**
- * Verilen ISO tarihin bir sonraki gününü (YYYY-MM-DD) döner.
+ * Returns the next day (YYYY-MM-DD) after the given ISO date.
  */
 export const getNextDay = (dateStr) => addDaysISO(dateStr, 1);
 
 /**
-- Kullanıcı girişini anlık olarak GG.AA.YYYY biçimine maskeler (Otomatik yıl tamamlama iptal edildi).
+ * Masks user input live into DD.MM.YYYY format (automatic year completion was cancelled).
  */
 export const maskDateInput = (value) => {
     let digits = value.replace(/\D/g, '').slice(0, 8);
@@ -129,7 +129,7 @@ export const maskDateInput = (value) => {
 };
 
 /**
- * Maskelenmiş GG.AA.YYYY tarihini Backend için ISO (YYYY-MM-DD) formatına çevirir.
+ * Converts a masked DD.MM.YYYY date into the ISO (YYYY-MM-DD) format expected by the backend.
  */
 export const parseMaskedDateToISO = (maskedDate) => {
     if (!maskedDate || maskedDate.length !== 10) return null;

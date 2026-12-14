@@ -1,6 +1,6 @@
 """
-Rooms ve RoomType API uç noktaları için rol tabanlı yetkilendirme (RBAC),
-Room Rack (BFF) ve CRUD operasyonlarını doğrulayan entegrasyon testleri.
+Integration tests for the Rooms and RoomType API endpoints, validating role-based
+access control (RBAC), the Room Rack (BFF) and CRUD operations.
 """
 
 from datetime import date, timedelta
@@ -25,7 +25,7 @@ class RoomsApiTestCase(APITestCase):
     def setUp(self) -> None:
         self.client = APIClient()
 
-        # Admin ve Resepsiyonist kullanıcıları
+        # Admin and Receptionist users
         self.admin_user = User.objects.create_user(
             username="admin_user",
             email="admin_test@hotel.com",
@@ -39,7 +39,7 @@ class RoomsApiTestCase(APITestCase):
             role=UserRole.RECEPTION,
         )
 
-        # Temel Oda Tipi ve Örnek Oda
+        # Base room type and sample room
         self.standard_type = RoomType.objects.create(
             name="Standart Oda",
             code="STD",
@@ -55,16 +55,16 @@ class RoomsApiTestCase(APITestCase):
         )
 
     def test_receptionist_can_list_rooms_but_cannot_create_room_type(self) -> None:
-        """Resepsiyonist odaları okuyabilmeli ama yeni oda tipi ekleyememelidir."""
+        """Receptionists should be able to read rooms but cannot add new room types."""
         self.client.force_authenticate(user=self.reception_user)
 
-        # Okuma başarılı (200)
+        # Read succeeds (200)
         list_res = cast(Response, self.client.get(reverse("rooms:room-list")))
         self.assertEqual(list_res.status_code, status.HTTP_200_OK)
         self.assertIsInstance(list_res.data, list)
         self.assertEqual(len(cast(list, list_res.data)), 1)
 
-        # Oda tipi oluşturma yetki hatası vermeli (403)
+        # Creating a room type should return a permission error (403)
         create_res = cast(
             Response,
             self.client.post(
@@ -82,7 +82,7 @@ class RoomsApiTestCase(APITestCase):
         self.assertEqual(create_res.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_admin_can_create_room_and_room_type(self) -> None:
-        """Admin yeni oda tipi ve oda ekleyebilmelidir."""
+        """Admin should be able to add new room types and rooms."""
         self.client.force_authenticate(user=self.admin_user)
 
         res = cast(
@@ -102,7 +102,7 @@ class RoomsApiTestCase(APITestCase):
         self.assertEqual(Room.objects.count(), 2)
 
     def test_housekeeping_can_change_room_status(self) -> None:
-        """Housekeeping personeli odanın statüsünü başarıyla güncelleyebilmelidir."""
+        """Housekeeping staff should be able to successfully update a room's status."""
         hk_user = User.objects.create_user(
             username="hk_user",
             email="hk@hotel.com",
@@ -122,7 +122,7 @@ class RoomsApiTestCase(APITestCase):
         self.assertEqual(self.room_101.status, RoomStatus.VD)
 
     def test_housekeeping_cannot_change_room_type(self) -> None:
-        """Housekeeping yetkisi sadece statü içindir, oda tipini veya numarasını değiştiremez."""
+        """Housekeeping permissions cover status only; they cannot change the room type or number."""
         hk_user = User.objects.create_user(
             username="hk_user2",
             email="hk2@hotel.com",
@@ -140,7 +140,7 @@ class RoomsApiTestCase(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_room_rack_api_returns_grouped_data_without_n_plus_one(self) -> None:
-        """Room Rack API'nin katlara göre gruplandığı ve max 2 SQL sorgusu attığı doğrulanır."""
+        """Verifies that the Room Rack API groups data by floor and issues at most 2 SQL queries."""
         today = timezone.localdate()
         agency, _ = Agency.objects.get_or_create(name=Agency.WALK_IN_NAME)
         guest = Guest.objects.create(
@@ -163,7 +163,7 @@ class RoomsApiTestCase(APITestCase):
         self.client.force_authenticate(user=self.reception_user)
         url = reverse("rooms:room-rack")
 
-        # N+1 Kontrolü: 1 Sorgu Room + 1 Sorgu Reservation/Guest Prefetch = 2 Sorgu
+        # N+1 check: 1 Room query + 1 Reservation/Guest prefetch query = 2 queries
         with self.assertNumQueries(2):
             raw_res = self.client.get(url)
 
@@ -172,7 +172,7 @@ class RoomsApiTestCase(APITestCase):
 
         data = cast(dict[str, list[dict[str, Any]]], res.data)
 
-        # 1. Kat verisi doğrulaması
+        # 1. Floor data validation
         self.assertIn("1", data)
         rooms_on_floor_1 = data["1"]
         room_101_data = next(
@@ -181,7 +181,7 @@ class RoomsApiTestCase(APITestCase):
         )
 
         self.assertIsNotNone(room_101_data)
-        assert room_101_data is not None  # Pylance statik tip koruması
+        assert room_101_data is not None  # Static type guard for Pylance
 
         active_res = room_101_data.get("active_reservation")
         self.assertIsNotNone(active_res)

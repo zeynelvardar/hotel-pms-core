@@ -1,5 +1,5 @@
 /**
- * roomRack.jsx : Room Rack ekranının sunum katmanıdır. (UI Layer)
+ * roomRack.jsx: presentation layer of the Room Rack screen. (UI Layer)
  */
 
 import { useState, useMemo } from 'react';
@@ -8,18 +8,18 @@ import RoomDetailModal from '../components/rack/RoomDetailModal';
 import NewReservationModal from '../components/dashboard/NewReservationModal';
 import { Loader2, AlertCircle, BedDouble, Filter, Plus } from 'lucide-react';
 
-// DRY Prensibi: Oda statü etiketleri ve tonları tek merkezden yönetilir.
-// Doluluk (O*) ve temizlik (*C/*D) ayrı kanallardır; kart stili doluluğu, nokta/rozet temizliği taşır.
+// DRY principle: room status labels and tones are managed from a single place.
+// Occupancy (O*) and cleanliness (*C/*D) are separate channels; card style carries occupancy, dot/badge carries cleanliness.
 const STATUS_CONFIG = {
-  ALL: { label: 'Tümü' },
-  VC: { label: 'Boş Temiz (VC)', tone: 'ok' },
-  VD: { label: 'Boş Kirli (VD)', tone: 'warn' },
-  OC: { label: 'Dolu Temiz (OC)', tone: 'ok' },
-  OD: { label: 'Dolu Kirli (OD)', tone: 'warn' },
-  OOO: { label: 'Arızalı (OOO)', tone: 'bad' },
+  ALL: { label: 'All' },
+  VC: { label: 'Vacant Clean (VC)', tone: 'ok' },
+  VD: { label: 'Vacant Dirty (VD)', tone: 'warn' },
+  OC: { label: 'Occupied Clean (OC)', tone: 'ok' },
+  OD: { label: 'Occupied Dirty (OD)', tone: 'warn' },
+  OOO: { label: 'Out of Order (OOO)', tone: 'bad' },
 };
 
-// Kart yüzeyleri. Boş-temiz odalar en sakin görünümde kalır; yeşil kenarlık yok.
+// Card surfaces. Vacant-clean rooms stay in the calmest look; no green border.
 const CARD_STYLE = {
   VC: 'border-line bg-surface text-ink hover:border-line-strong',
   VD: 'border-line bg-surface text-ink hover:border-line-strong',
@@ -28,7 +28,7 @@ const CARD_STYLE = {
   OOO: 'border-bad-line bg-bad-bg text-bad-fg hover:border-bad-dot',
 };
 
-// Tailwind'in sınıfları derleyebilmesi için tam sınıf adları açıkça yazılır.
+// Full class names are written out explicitly so Tailwind can compile them.
 const TONE_BADGE = {
   ok: 'bg-ok-bg text-ok-fg border-ok-line',
   warn: 'bg-warn-bg text-warn-fg border-warn-line',
@@ -44,35 +44,35 @@ const TONE_DOT = {
 };
 
 const RoomRack = () => {
-  const { data: rackData, isLoading, isError, error } = useRoomRack();  // odalarının durumunu django back'enden çekip tarayıcının cache'ine alındığı fonksiyondur. Nesne parçalma yapılır, lazım olanları almak için.
+  const { data: rackData, isLoading, isError, error } = useRoomRack();  // fetches room statuses from the Django backend and caches them in the browser. Destructured to pull out only what's needed.
 
-  const [filterStatus, setFilterStatus] = useState('ALL'); // Rack'i Ekrana Basar / filterStatus: okuma değişkeni / setFilterStatus: yazma değişkeni (güncelleme yapıldığında çağırılır)
-  const [selectedDetailRoom, setSelectedDetailRoom] = useState(null); // Ekranda hangi odanın detay modal'ının açık olduğunu/olmadığını takip eden hafıza kutusudur.
-  const [selectedResRoomId, setSelectedResRoomId] = useState(null); // Hızlı rezervasyon / Check-in modalının açık olup olmadığını takip eden hafıza kutusudur.
+  const [filterStatus, setFilterStatus] = useState('ALL'); // Drives the rendered rack / filterStatus: read value / setFilterStatus: setter (called when the filter changes)
+  const [selectedDetailRoom, setSelectedDetailRoom] = useState(null); // Tracks which room's detail modal is open (null = closed).
+  const [selectedResRoomId, setSelectedResRoomId] = useState(null); // Tracks whether the quick reservation / check-in modal is open (null = closed).
 
-  // İş Mantığı Yönlendiricisi
+  // Business logic router
   const handleRoomClick = (room) => {
     setSelectedDetailRoom(room);
   };
 
   // Frontend Filtreleme
-  const filteredRack = useMemo(() => { // rack verisi filtrelendiğinde cache'de tutulması için useMemo kullanılır ve maliyeti önler
-    if (!rackData) return [];  // henüz db'den cevap gelmediyse boş döner. çökmez.
-    if (filterStatus === 'ALL') return Object.entries(rackData);  // eğer filtre tüm odalar ise eleme yapılmaz. Liste yapısını ARRAY'e dönüştürür.
+  const filteredRack = useMemo(() => { // memoized so the filtered rack is cached and the work isn't repeated on every render
+    if (!rackData) return [];  // returns empty if the DB response hasn't arrived yet. Doesn't crash.
+    if (filterStatus === 'ALL') return Object.entries(rackData);  // if the filter is "all", no filtering is done. Converts the object into an array of entries.
 
-    const filtered = {}; // filtreden geçen odaları toplayacağımız boş sepet.
-    Object.entries(rackData).forEach(([floor, rooms]) => { // rackData array'e dönüştürülüp forEach ile döngüye sokulur. Döngünün her adımınında fonksiyon çalışır.
-      const matchingRooms = rooms.filter(r => r.status === filterStatus); // filterStatus state'ine göre döngüde yazdırılacaklar filtrelenir.
-      if (matchingRooms.length > 0) filtered[floor] = matchingRooms; // eğer filtreden sonra eşleşen oda varsa -> filtered listesinin içine ekler.
+    const filtered = {}; // empty bucket collecting the rooms that pass the filter.
+    Object.entries(rackData).forEach(([floor, rooms]) => { // converts rackData to an array and loops over it with forEach.
+      const matchingRooms = rooms.filter(r => r.status === filterStatus); // keeps only the rooms matching the filterStatus state.
+      if (matchingRooms.length > 0) filtered[floor] = matchingRooms; // if any rooms match, adds them to the filtered result.
     });
-    return Object.entries(filtered); // array halinde filtrelenmiş oda listesini döner.
-  }, [rackData, filterStatus]); // bu değerler değiştiğinde döngüyü çalıştır.
+    return Object.entries(filtered); // returns the filtered room list as an array.
+  }, [rackData, filterStatus]); // re-run the filter when these values change.
 
-  if (isLoading) { // eğer isLoading true ise yükleniliyor... yazısı yazılır.
+  if (isLoading) { // while isLoading is true, show the loading message.
     return (
       <div className="flex h-[60vh] flex-col items-center justify-center text-ink-muted">
         <Loader2 className="mb-4 size-8 animate-spin" strokeWidth={1.75} />
-        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">Kat Planı Yükleniyor...</span>
+        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">Loading Floor Plan...</span>
       </div>
     );
   }
@@ -82,7 +82,7 @@ const RoomRack = () => {
       <div className="flex items-center gap-3 rounded-xl border border-bad-line bg-bad-bg p-5 text-bad-fg">
         <AlertCircle size={20} strokeWidth={1.75} className="shrink-0" />
         <div>
-          <p className="text-sm font-medium">Oda planı verisi alınamadı</p>
+          <p className="text-sm font-medium">Could not load room plan data</p>
           <p className="mt-1 text-sm">{error?.response?.data?.detail || error.message}</p>
         </div>
       </div>
@@ -92,14 +92,14 @@ const RoomRack = () => {
   return (
     <div className="space-y-6 pb-12">
 
-      {/* Üst Bar & Filtreler */}
+      {/* Top bar & filters */}
       <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-ink">Oda Planı (Room Rack)</h2>
-          <p className="mt-0.5 text-sm text-ink-muted">Kat bazlı interaktif oda ve misafir durumu</p>
+          <h2 className="text-lg font-semibold text-ink">Room Rack</h2>
+          <p className="mt-0.5 text-sm text-ink-muted">Interactive room and guest status by floor</p>
         </div>
 
-        {/* her statü için ekrana birer filtre butonu basar. */}
+        {/* renders one filter button per status. */}
         <div className="flex flex-wrap items-center gap-2">
           <Filter size={16} strokeWidth={1.75} className="mx-1 text-ink-faint" />
           {Object.entries(STATUS_CONFIG).map(([key, config]) => (
@@ -123,13 +123,13 @@ const RoomRack = () => {
       {filteredRack.length === 0 ? (
         <div className="rounded-xl border border-line bg-surface p-16 text-center text-ink-muted">
           <BedDouble size={44} strokeWidth={1.5} className="mx-auto mb-4 text-ink-faint" />
-          <p className="text-sm font-medium text-ink-soft">Bu kriterlere uygun oda bulunamadı.</p>
+          <p className="text-sm font-medium text-ink-soft">No rooms match these criteria.</p>
         </div>
       ) : (
         filteredRack.map(([floor, rooms]) => (
           <div key={floor} className="rounded-xl border border-line bg-surface p-6 shadow-card">
             <h3 className="mb-4 flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
-              Kat {floor}
+              Floor {floor}
               <span className="h-px flex-1 bg-line" aria-hidden="true" />
             </h3>
 
@@ -146,7 +146,7 @@ const RoomRack = () => {
                     onClick={() => handleRoomClick(room)}
                     className={`group relative flex min-h-[112px] cursor-pointer select-none flex-col justify-between overflow-hidden rounded-xl border p-3.5 transition duration-150 motion-reduce:transition-none ${CARD_STYLE[room.status] || CARD_STYLE.OOO}`}
                   >
-                    {/* Doluluk kanalı: solda 3 px mürekkep şeridi */}
+                    {/* Occupancy channel: 3 px ink stripe on the left */}
                     {isOccupied && (
                       <span className="absolute inset-y-0 left-0 w-[3px] bg-ink" aria-hidden="true" />
                     )}
@@ -156,7 +156,7 @@ const RoomRack = () => {
                         <span className="text-lg font-semibold tabular-nums tracking-tight">
                           {room.room_number}
                         </span>
-                        {/* Temizlik kanalı: nokta + rozet */}
+                        {/* Cleanliness channel: dot + badge */}
                         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${TONE_BADGE[tone]}`}>
                           <span className={`size-1.5 rounded-full ${TONE_DOT[tone]}`} aria-hidden="true" />
                           {room.status}
@@ -183,12 +183,12 @@ const RoomRack = () => {
                         <button
                           type="button"
                           onClick={(e) => {
-                            e.stopPropagation; // Kartın tıklama olayının (RoomDetailModal) tetiklemesini engeller.
-                            setSelectedResRoomId(room.id) // Sadece rezervasyon modalını açar.
+                            e.stopPropagation; // prevents the card's click event (RoomDetailModal) from firing.
+                            setSelectedResRoomId(room.id) // only opens the reservation modal.
                           }}
                           className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-ink-soft transition duration-150 hover:bg-sunken motion-reduce:transition-none cursor-pointer"
                         >
-                          <Plus size={12} strokeWidth={2} /> Rezervasyon
+                          <Plus size={12} strokeWidth={2} /> Reservation
                         </button>
                       )}
                     </div>

@@ -1,18 +1,18 @@
 """
-Rezervasyona özel misafir verisi (snapshot) için saf yardımcı fonksiyonlar.
+Pure helper functions for the reservation-specific guest data (snapshot).
 
-Neden ayrı modül?
-- Snapshot alan listesi, oluşturma ve birleştirme kuralları tek yerde (DRY) tutulur.
-- Servis ve serializer katmanları aynı kuralları kullanır; DB'ye dokunmayan saf fonksiyonlar
-  olduğu için kolay test edilir.
+Why a separate module?
+- The snapshot field list, creation and merge rules are kept in one place (DRY).
+- The service and serializer layers use the same rules; since these are pure functions
+  that do not touch the DB, they are easy to test.
 
-Kurallar:
-- Kimlik alanları (tc_no, passport_no) snapshot'ta bulunur ama doğrudan düzenlenmez;
-  kimlik değişimi farklı bir Guest profili çözülerek yapılır (GuestService.resolve_guest).
-- Oluşturma sırasında formdan gelen boş değerler (None, "", varsayılan cinsiyet 'U')
-  "girilmedi" sayılır ve profil değeriyle doldurulur.
-- Açık düzenleme sırasında gönderilen anahtarlar (null dahil) snapshot'a yazılır; böylece
-  kullanıcı e-posta veya telefonu bilinçli olarak temizleyebilir.
+Rules:
+- Identity fields (tc_no, passport_no) are present in the snapshot but are not edited directly;
+  an identity change is done by resolving a different Guest profile (GuestService.resolve_guest).
+- During creation, empty values from the form (None, "", default gender 'U') are treated as
+  "not entered" and filled from the profile value.
+- During explicit editing, keys sent (including null) are written to the snapshot; this lets
+  the user deliberately clear the email or phone.
 """
 
 from datetime import date, datetime
@@ -42,7 +42,7 @@ def _to_json_value(value: Any) -> Any:
 
 
 def _clean_value(key: str, value: Any) -> Any:
-    """Profil kurallarıyla (Guest.clean) uyumlu temizlik."""
+    """Cleaning that is consistent with the profile rules (Guest.clean)."""
     value = _to_json_value(value)
     if isinstance(value, str):
         value = value.strip()
@@ -54,7 +54,7 @@ def _clean_value(key: str, value: Any) -> Any:
 
 
 def snapshot_from_guest(guest: Any) -> dict[str, Any]:
-    """Guest profilinden tam snapshot üretir."""
+    """Builds a full snapshot from the Guest profile."""
     return {key: _to_json_value(getattr(guest, key, None)) for key in SNAPSHOT_FIELDS}
 
 
@@ -64,9 +64,9 @@ def build_snapshot(
     base: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """
-    Oluşturma / yeniden bağlama için snapshot üretir.
-    Başlangıç değeri: base (varsa) yoksa profil. Üzerine yalnızca DOLU gelen değerler yazılır.
-    Kimlik alanları her zaman çözümlenen profilden gelir.
+    Builds a snapshot for creation / re-linking.
+    Starting value: base (if any), otherwise the profile. Only values that arrive FILLED overwrite it.
+    Identity fields always come from the resolved profile.
     """
     snapshot = dict(base) if base else snapshot_from_guest(guest)
     for key in IDENTITY_FIELDS:
@@ -84,8 +84,8 @@ def build_snapshot(
 
 def apply_edit(current: Mapping[str, Any], data: Mapping[str, Any]) -> dict[str, Any]:
     """
-    Açık kullanıcı düzenlemesi: data içinde bulunan düzenlenebilir anahtarlar (null dahil)
-    snapshot'a yazılır. Ad/soyad boş olamaz; cinsiyet null ise 'U' olur.
+    Explicit user edit: editable keys present in data (including null) are written to the snapshot.
+    First/last name cannot be empty; if gender is null it becomes 'U'.
     """
     snapshot = dict(current)
     for key in EDITABLE_FIELDS:
@@ -102,9 +102,9 @@ def apply_edit(current: Mapping[str, Any], data: Mapping[str, Any]) -> dict[str,
 
 def merged_view(guest: Any, snapshot: Optional[Mapping[str, Any]]) -> dict[str, Any]:
     """
-    Okuma tarafı: rezervasyonda gösterilecek misafir verisi.
-    Snapshot'taki anahtarlar profilin önüne geçer; snapshot boş/eksikse profil değeri görünür.
-    'id' her zaman ortak profil kaydının id'sidir (repeat guest bağlantısı için).
+    Read side: the guest data to display on the reservation.
+    Keys in the snapshot take precedence over the profile; if the snapshot is empty/missing, the profile value is shown.
+    'id' is always the id of the shared profile record (for the repeat guest link).
     """
     view = snapshot_from_guest(guest)
     for key in SNAPSHOT_FIELDS:

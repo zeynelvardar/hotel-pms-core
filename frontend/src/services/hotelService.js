@@ -1,18 +1,18 @@
 /**
- * API Soyutlama (Abstraction) Katmanı:
- * React bileşenlerinin doğrudan Axios çağrıları ve endpoint URL'leriyle
- * uğraşmasını engeller; DRF ile frontend arasında tek sözleşme katmanıdır.
+ * API abstraction layer:
+ * Keeps React components from dealing directly with Axios calls and endpoint URLs;
+ * it is the single contract layer between DRF and the frontend.
  *
- * SoC & DRY: Endpoint yapısı veya query parametre sözleşmesi değiştiğinde
- * yalnızca bu servis dosyasını güncellemek yeterlidir.
+ * SoC & DRY: when the endpoint structure or query parameter contract changes,
+ * only this service file needs to be updated.
  */
 
 import api from './api';
 
-// DRY: DRF'in sayfalanmış yanıtlarından yalnızca dizi verisini bekleyen uçlar (örn: room-types) için
+// DRY: for endpoints (e.g. room-types) that expect only the array data from DRF's paginated responses
 const extractData = (response) => response.data.results ?? response.data;
 
-// Boş, null veya yalnızca boşluk içeren filtreleri URL kirliliği yaratmadan temizler
+// Strips empty, null, or whitespace-only filters so they don't pollute the URL
 const buildCleanParams = (rawParams = {}) => {
     const cleaned = {};
     for (const [key, value] of Object.entries(rawParams)) {
@@ -53,7 +53,7 @@ export const hotelService = {
     },
 
     // ==========================================
-    // 2. DASHBOARD OPERASYON PANOSU UÇLARI (Tekil Endpoint)
+    // 2. DASHBOARD OPERATIONS BOARD ENDPOINTS (single endpoint)
     // ==========================================
 
     getDashboardReservations: async (
@@ -68,7 +68,7 @@ export const hotelService = {
             ...filters,
         });
 
-        // Infinite scroll için metadata (count, next, previous) korunur; extractData kullanılmaz
+        // Metadata (count, next, previous) is kept for infinite scroll; extractData is not used
         const response = await api.get('reservations/dashboard/', { params, signal });
         return response.data;
     },
@@ -79,7 +79,7 @@ export const hotelService = {
     },
 
     // ==========================================
-    // 3. REZERVASYON AKSİYON UÇLARI (CRUD & RPC)
+    // 3. RESERVATION ACTION ENDPOINTS (CRUD & RPC)
     // ==========================================
 
     createReservation: async (reservationData) => {
@@ -88,7 +88,7 @@ export const hotelService = {
     },
 
     updateReservation: async (id, reservationData) => {
-        // PATCH ile yalnızca değişen alanlar gönderilir (kısmi güncelleme)
+        // PATCH sends only the changed fields (partial update)
         const response = await api.patch(`reservations/${id}/`, reservationData);
         return response.data;
     },
@@ -109,23 +109,23 @@ export const hotelService = {
     },
 
     // ==========================================
-    // 4. MİSAFİR UÇLARI
+    // 4. GUEST ENDPOINTS
     // ==========================================
 
-    // Ortak misafir PROFİLİNİ günceller (CRM / Misafirler sayfası). Rezervasyon içinden
-    // yapılan düzenlemelerde KULLANILMAMALIDIR; bunun yerine updateReservationGuest kullanılır.
+    // Updates the SHARED guest PROFILE (CRM / Guests page). It MUST NOT be used for edits made
+    // from within a reservation; use updateReservationMainGuest / updateReservationAccompanyingGuest instead.
     updateGuest: async (id, guestData) => {
         const response = await api.patch(`guests/${id}/`, guestData);
         return response.data;
     },
 
-    // Rezervasyona özel ANA misafir verisini günceller (ortak profile dokunmaz).
+    // Updates the reservation-specific MAIN guest data (does not touch the shared profile).
     updateReservationMainGuest: async (reservationId, guestData) => {
         const response = await api.patch(`reservations/${reservationId}/guest/`, guestData);
         return response.data;
     },
 
-    // Rezervasyona özel EK misafir verisini günceller (guestId = ortak profil id'si).
+    // Updates the reservation-specific ACCOMPANYING guest data (guestId = shared profile id).
     updateReservationAccompanyingGuest: async (reservationId, guestId, guestData) => {
         const response = await api.patch(
             `reservations/${reservationId}/accompanying-guests/${guestId}/`,
@@ -145,7 +145,7 @@ export const hotelService = {
     },
 
     // ==========================================
-    // 5. OTEL SİSTEM AKSİYONLARI
+    // 5. HOTEL SYSTEM ACTIONS
     // ==========================================
 
     getSystemDate: async () => {
@@ -159,23 +159,23 @@ export const hotelService = {
     },
 
     // ==========================================
-    // 6. ACENTA (AGENCY) UÇLARI
+    // 6. AGENCY ENDPOINTS
     // ==========================================
 
-    // Aktif acentalar (sayfalamasız dizi). Eski sabit 'agency-choices' ucu kaldırıldı.
+    // Active agencies (non-paginated array). The old static 'agency-choices' endpoint was removed.
     getAgencies: async () => {
         const response = await api.get('agencies/');
         return extractData(response);
     },
 
-    // Yeni acenta oluşturur. Aynı isim varsa backend 400 döner.
+    // Creates a new agency. The backend returns 400 if the name already exists.
     createAgency: async (name) => {
         const response = await api.post('agencies/', { name });
         return response.data;
     },
 
     // ==========================================
-    // 7. RAPORLAMA VE FORECAST UÇLARI
+    // 7. REPORTING AND FORECAST ENDPOINTS
     // ==========================================
 
     getOccupancyForecast: async ({ startDate, endDate, roomTypeId } = {}, signal) => {

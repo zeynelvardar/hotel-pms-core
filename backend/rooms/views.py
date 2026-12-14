@@ -20,10 +20,10 @@ from reservations.models import Reservation, ReservationStatus
 
 class RoomTypeViewSet(viewsets.ModelViewSet):
     """
-    Oda Tipi Yönetimi:
-    - N+1 sorgularını önlemek için annotate(total_rooms_count=Count('rooms')) kullanır.
-    - Listeleme/Detay: Tüm otel personeli (Admin, Resepsiyon, Housekeeping).
-    - Ekleme/Düzenleme/Silme: Sadece Hotel Admin.
+    Room Type Management:
+    - Uses annotate(total_rooms_count=Count('rooms')) to avoid N+1 queries.
+    - List/Detail: All hotel staff (Admin, Reception, Housekeeping).
+    - Create/Update/Delete: Hotel Admin only.
     """
 
     queryset = RoomType.objects.annotate(total_rooms_count=Count("rooms")).all()
@@ -37,11 +37,11 @@ class RoomTypeViewSet(viewsets.ModelViewSet):
 
 class RoomViewSet(viewsets.ModelViewSet):
     """
-    Oda Yönetimi:
-    - N+1 sorgularını önlemek için select_related('room_type') kullanır.
-    - DDL/CRUD (Create, Update, Destroy): Sadece Hotel Admin.
-    - Operasyonel Statü Değişimi (change_status): Admin, Resepsiyon ve Housekeeping.
-    - Listeleme ve İnceleme (list, retrieve): Tüm otel personeli.
+    Room Management:
+    - Uses select_related('room_type') to avoid N+1 queries.
+    - DDL/CRUD (Create, Update, Destroy): Hotel Admin only.
+    - Operational status change (change_status): Admin, Reception and Housekeeping.
+    - List and retrieve (list, retrieve): All hotel staff.
     """
 
     queryset = Room.objects.select_related("room_type").all()
@@ -54,12 +54,12 @@ class RoomViewSet(viewsets.ModelViewSet):
         return RoomSerializer
 
     def get_permissions(self):
-        # 1. Yeni oda açma, fiziksel bilgi değiştirme, silme: Sadece Admin
+        # 1. Creating rooms, changing physical details, deleting: Admin only
         if self.action in ["create", "update", "partial_update", "destroy"]:
             return [IsHotelAdmin()]
 
-        # 2. Operasyonel statü değiştirme (VC, VD, OC, OD, OOO)
-        # Resepsiyon, Housekeeping ve Admin yetkilidir
+        # 2. Operational status changes (VC, VD, OC, OD, OOO)
+        # Reception, Housekeeping and Admin are authorized
         if self.action in ["change_status", "rack", "list", "retrieve"]:
             return [IsHotelStaffUser()]
         return [IsHotelStaffUser()]
@@ -67,18 +67,18 @@ class RoomViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="rack")
     def rack(self, request):
         """
-        Tüm otelin oda durumunu, içerideki misafirleri ve bugün gelecekleri
-        N+1 sorgusu YAŞATMAYARAK katlara göre gruplanmış halde döndürür.
+        Returns the status of every room in the hotel, the in-house guests and
+        today's arrivals, grouped by floor, without causing N+1 queries.
         """
         today = timezone.localdate()
 
-        # 1. N+1 Kalkanı: Sadece ilgilendiğimiz rezervasyonları seçiyoruz. (Konaklayanlar VEYA Bugün gelecekler)
+        # 1. N+1 shield: We only select the reservations we need. (In-house OR arriving today)
         relevant_reservations = Reservation.objects.filter(
             Q(status=ReservationStatus.IN_HOUSE) |
             Q(status=ReservationStatus.RESERVED, check_in_date=today)
         ).select_related('guest')
 
-        # 2. Ana Sorgu: Odaları çekerken oda tipini (JOIN) veya ilgili rezervasyonları (PREFETCH) bağlıyoruz.
+        # 2. Main query: when fetching rooms, we attach the room type (JOIN) and related reservations (PREFETCH).
         rooms = Room.objects.select_related('room_type').prefetch_related(
             Prefetch(
                 'reservations',
@@ -87,14 +87,14 @@ class RoomViewSet(viewsets.ModelViewSet):
             )
         ).order_by('floor', 'room_number')
 
-        # 3. Backend for Frontend (BFF) JS'i yormamak için veriyi katlara (floor) göre grupla.
+        # 3. Backend for Frontend (BFF): group data by floor so the JS client does less work.
         rack_data = {}
         for room in rooms:
             floor_key = str(room.floor)
             if floor_key not in rack_data:
                 rack_data[floor_key] = []
 
-            # Serializer'ı sadece dict dönüştürücü olarak kullanıyoruz.
+            # We use the serializer only as a dict converter.
             rack_data[floor_key].append(self.get_serializer(room).data)
 
         return Response(rack_data, status=status.HTTP_200_OK)
@@ -102,8 +102,8 @@ class RoomViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="available")
     def availabe(self, request):
         """
-        Check-in ve Check-out tarihlerinde çakışan rezervasyonu bulunmayan
-        ve arızalı (OOO) olmayan odaları listeler.
+        Lists rooms with no overlapping reservations for the check-in and
+        check-out dates and that are not out of order (OOO).
         URL: /api/rooms/available/?check_in=YYYY-MM-DD&check_out=YYYY-MM-DD
         """
         check_in_str = request.query_params.get("check_in")
@@ -111,7 +111,7 @@ class RoomViewSet(viewsets.ModelViewSet):
 
         if not check_in_str or not check_out_str:
             return Response(
-                {"detail": "check_in veya check_out parametreleri zorunludur."},
+                {"detail": "The check_in and check_out parameters are required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -120,17 +120,17 @@ class RoomViewSet(viewsets.ModelViewSet):
             check_out = date.fromisoformat(check_out_str)
         except ValueError:
             return Response(
-                {"detail": "Tarih formatı geçersiz. YYYY-MM-DD olmalıdır."},
+                {"detail": "Invalid date format. It must be YYYY-MM-DD."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         if check_out < check_in:
             return Response(
-                {"detail": "Check-out tarihi check-in tarihinden önce olamaz."},
+                {"detail": "The check-out date cannot be before the check-in date."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Çakışma Kuralı: (Res.CheckIn < Talep.CheckOut) ve (Res.CheckOut > Talep.CheckIn)
+        # Overlap rule: (Res.CheckIn < Request.CheckOut) and (Res.CheckOut > Request.CheckIn)
         conflicting_room_ids = Reservation.objects.filter(
             status__in=[ReservationStatus.RESERVED, ReservationStatus.IN_HOUSE],
             room__isnull=False,
@@ -153,7 +153,7 @@ class RoomViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["patch"], url_path="change-status")
     def change_status(self, request, pk=None):
-        """Housekeeping, Resepsiyon veya Yönetim için hızlı statü güncelleme ucu."""
+        """Quick status update endpoint for Housekeeping, Reception or Management."""
         room = self.get_object()
         serializer = self.get_serializer(room, data=request.data, partial=True)
 

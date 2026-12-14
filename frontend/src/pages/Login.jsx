@@ -1,6 +1,6 @@
 /**
- * Login Sayfası
- * Kullanıcı giriş formunu, form doğrulamasını ve HTTP hata geri bildirimlerini yönetir.
+ * Login page.
+ * Handles the user sign-in form, form validation, and HTTP error feedback.
  */
 
 import { useEffect, useState } from 'react';
@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { KeyRound, User, Hotel, Loader2 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
-// Ortak alan sınıfları (brief: h-10, rounded-lg, border-control, mürekkep focus)
+// Shared field classes (brief: h-10, rounded-lg, border-control, ink focus)
 const FIELD_BASE =
   'w-full h-10 rounded-lg border border-control bg-surface pl-10 pr-3 text-sm text-ink placeholder:text-ink-faint outline-none transition duration-150 motion-reduce:transition-none focus:border-ink focus:ring-1 focus:ring-ink disabled:bg-paper-100 disabled:text-paper-500';
 const LABEL = 'mb-1.5 block text-xs font-medium text-ink-muted';
@@ -17,10 +17,10 @@ const LABEL = 'mb-1.5 block text-xs font-medium text-ink-muted';
 function formatWaitDuration(seconds) {
   if (!seconds || seconds <= 0) return null;
   if (seconds < 60) {
-    return `${seconds} saniye`;
+    return `${seconds} seconds`;
   }
   const minutes = Math.ceil(seconds / 60);
-  return `${minutes} dakika`;
+  return `${minutes} minutes`;
 }
 
 function extractRateLimitMessage(err) {
@@ -29,14 +29,14 @@ function extractRateLimitMessage(err) {
 
   const detail = err?.response?.data?.errors?.detail;
   if (typeof detail === 'string' && detail.trim()) {
-    return formattedWait ? `${detail} (Yaklaşık ${formattedWait})` : detail;
+    return formattedWait ? `${detail} (approx. ${formattedWait})` : detail;
   }
 
   if (formattedWait) {
-    return `Çok fazla giriş denemesi yapıldı. Lütfen ${formattedWait} sonra tekrar deneyin.`;
+    return `Too many login attempts. Please try again in ${formattedWait}.`;
   }
 
-  return 'Çok fazla giriş denemesi yapıldı. Lütfen bir süre bekleyip tekrar deneyin.';
+  return 'Too many login attempts. Please wait a while and try again.';
 }
 
 const Login = () => {
@@ -64,7 +64,7 @@ const Login = () => {
 
     if (cooldownSeconds > 0) {
       const waitText = formatWaitDuration(cooldownSeconds);
-      toast.error(`Lütfen ${waitText} bekledikten sonra tekrar deneyin.`);
+      toast.error(`Please wait ${waitText} before trying again.`);
       return;
     }
 
@@ -72,7 +72,7 @@ const Login = () => {
     const cleanPassword = password.trim();
 
     if (!cleanUsername || !cleanPassword) {
-      toast.error('Lütfen tüm alanları doldurun.');
+      toast.error('Please fill in all fields.');
       return;
     }
 
@@ -81,13 +81,13 @@ const Login = () => {
     try {
       await login(cleanUsername, cleanPassword);
       setCooldownSeconds(0);
-      toast.success('Giriş başarılı! Yönlendiriliyorsunuz...');
+      toast.success('Login successful! Redirecting...');
       setTimeout(() => {
         navigate('/rack');
       }, 600);
     } catch (err) {
       const status = err.response?.status;
-      let errorMsg = 'Kullanıcı adı veya şifre hatalı!';
+      let errorMsg = 'Invalid username or password!';
 
       if (status === 429) {
         if (err.retryAfterSeconds && err.retryAfterSeconds > 0) {
@@ -95,17 +95,17 @@ const Login = () => {
         }
         errorMsg = extractRateLimitMessage(err);
       } else if (status === 401) {
-        errorMsg = 'Kullanıcı adı veya şifre hatalı!';
+        errorMsg = 'Invalid username or password!';
       } else if (typeof err.response?.data?.detail === 'string') {
         if (err.response.data.detail.includes('No active account')) {
-          errorMsg = 'Kullanıcı adı veya şifre hatalı!';
+          errorMsg = 'Invalid username or password!';
         } else {
           errorMsg = err.response.data.detail;
         }
       } else if (Array.isArray(err.response?.data?.non_field_errors)) {
         errorMsg = err.response.data.non_field_errors[0];
       } else if (err.message && !err.response) {
-        errorMsg = 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.';
+        errorMsg = 'Could not connect to the server. Please check your internet connection.';
       }
 
       toast.error(errorMsg);
@@ -140,13 +140,13 @@ const Login = () => {
           </h1>
           <span className="mt-2 block h-px w-8 bg-brass-600" aria-hidden="true" />
           <p className="mt-3 text-sm text-ink-muted">
-            Lütfen yetkili kullanıcı bilgilerinizle giriş yapın.
+            Please sign in with your authorized user credentials.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className={LABEL}>Kullanıcı Adı</label>
+            <label className={LABEL}>Username</label>
             <div className="relative">
               <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint">
                 <User size={16} strokeWidth={1.75} />
@@ -155,7 +155,7 @@ const Login = () => {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="örn: admin veya recep"
+                placeholder="e.g. admin or jsmith"
                 className={FIELD_BASE}
                 disabled={isFormLocked}
                 autoFocus
@@ -164,7 +164,7 @@ const Login = () => {
           </div>
 
           <div>
-            <label className={LABEL}>Şifre</label>
+            <label className={LABEL}>Password</label>
             <div className="relative">
               <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-ink-faint">
                 <KeyRound size={16} strokeWidth={1.75} />
@@ -192,12 +192,12 @@ const Login = () => {
                   strokeWidth={1.75}
                   className="animate-spin motion-reduce:animate-none"
                 />
-                Doğrulanıyor...
+                Verifying...
               </>
             ) : cooldownSeconds > 0 ? (
-              `Bekleyin (${formatWaitDuration(cooldownSeconds)})`
+              `Wait (${formatWaitDuration(cooldownSeconds)})`
             ) : (
-              'Sisteme Giriş Yap'
+              'Sign In'
             )}
           </button>
         </form>

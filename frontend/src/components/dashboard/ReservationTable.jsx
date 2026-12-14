@@ -1,14 +1,14 @@
 /**
- * Ön Büro Rezervasyon Tablosu
- * Tamamen kontrollüdür: filtre ve sıralama state'i Dashboard'dadır, filtreleme backend'de yapılır.
- * Sonsuz kaydırma: useInfiniteQuery sayfaları id bazlı tekilleştirilerek birleştirilir,
- * alt sentinel IntersectionObserver ile görününce sonraki sayfa otomatik istenir.
- * Filtre kutuları: metin (TextFilterInput) ve tarih (DateFilterInput) ayrı bileşenlerdir.
- * Ortak görünümü FilterField, ortak "taslak / uygulanan değer" mantığını useDraftValue üstlenir.
+ * Front Desk Reservation Table
+ * Fully controlled: filter and sort state lives in Dashboard, and filtering is done on the backend.
+ * Infinite scrolling: useInfiniteQuery pages are merged with de-duplication by id,
+ * and the next page is requested automatically when the bottom sentinel becomes visible via IntersectionObserver.
+ * Filter boxes: text (TextFilterInput) and date (DateFilterInput) are separate components.
+ * FilterField handles the shared view, and useDraftValue handles the shared "draft / applied value" logic.
  */
 
 // ==========================================
-// 1. İÇE AKTARIMLAR (IMPORTS)
+// 1. IMPORTS
 // ==========================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate } from '../../utils/formatters';
@@ -19,10 +19,10 @@ import {
 import { useReservationAction, useSystemDate } from '../../hooks/useHotelData';
 
 // ==========================================
-// 2. SABİTLER
+// 2. CONSTANTS
 // ==========================================
 
-// Housekeeping statü rozet stilleri (ok / warn / bad / quiet ailesi; nokta + metin ile birlikte kullanılır)
+// Housekeeping status badge styles (ok / warn / bad / quiet families; always used together with a dot and text)
 const ROOM_STATUS_BADGE = {
     VC: 'bg-ok-bg text-ok-fg border-ok-line',
     VD: 'bg-warn-bg text-warn-fg border-warn-line',
@@ -39,46 +39,46 @@ const ROOM_STATUS_DOT = {
     OOO: 'bg-bad-dot',
 };
 
-// Rezervasyon statü rozetleri (tam sınıf adları Tailwind tarafından derlenebilsin diye açık yazıldı)
+// Reservation status badges (full Tailwind class names are written out so they get compiled)
 const RES_STATUS_BADGE = {
-    RESERVED: { label: 'Rezerve', cls: 'bg-info-bg text-info-fg border-info-line', dot: 'bg-info-dot' },
-    IN_HOUSE: { label: 'Konaklayan', cls: 'bg-ink text-paper-50 border-ink', dot: 'bg-paper-50' },
-    CHECKED_OUT: { label: 'Ayrıldı', cls: 'bg-quiet-bg text-quiet-fg border-quiet-line', dot: 'bg-quiet-dot' },
-    CANCELLED: { label: 'İptal', cls: 'bg-bad-bg text-bad-fg border-bad-line', dot: 'bg-bad-dot' },
+    RESERVED: { label: 'Reserved', cls: 'bg-info-bg text-info-fg border-info-line', dot: 'bg-info-dot' },
+    IN_HOUSE: { label: 'In House', cls: 'bg-ink text-paper-50 border-ink', dot: 'bg-paper-50' },
+    CHECKED_OUT: { label: 'Checked Out', cls: 'bg-quiet-bg text-quiet-fg border-quiet-line', dot: 'bg-quiet-dot' },
+    CANCELLED: { label: 'Cancelled', cls: 'bg-bad-bg text-bad-fg border-bad-line', dot: 'bg-bad-dot' },
     NO_SHOW: { label: 'No-Show', cls: 'bg-bad-bg text-bad-fg border-bad-line', dot: 'bg-bad-dot' },
 };
 
-// Aktif oda blokajı yapılabilen rezervasyon statüleri
+// Reservation statuses for which a room block can be assigned
 const ASSIGNABLE_STATUSES = ['RESERVED', 'IN_HOUSE'];
 
 const SENTINEL_ROOT_MARGIN = '250px';
 
-// Tarih filtresinde kabul edilen yıl aralığı (0001 gibi anlamsız yılları eler)
+// Year range accepted by the date filter (filters out meaningless years such as 0001)
 const DATE_YEAR_MIN = 2000;
 const DATE_YEAR_MAX = 2100;
 
-// Sütun tanımları (DRY: başlık ve filtre kutuları buradan üretilir.)
+// Column definitions (DRY: headers and filter boxes are generated from here.)
 const COLUMNS = [
-  { sortKey: 'guest', label: 'Misafir', filterKey: 'guest' },
-  { sortKey: 'room', label: 'Oda No', filterKey: 'room', align: 'center' },
-  { sortKey: 'roomStatus', label: 'Oda Durumu', filterKey: 'roomStatus', placeholder: 'VC / VD...', align: 'center' },
+  { sortKey: 'guest', label: 'Guest', filterKey: 'guest' },
+  { sortKey: 'room', label: 'Room No', filterKey: 'room', align: 'center' },
+  { sortKey: 'roomStatus', label: 'Room Status', filterKey: 'roomStatus', placeholder: 'VC / VD...', align: 'center' },
   { sortKey: 'checkIn', label: 'Check-in', filterKey: 'checkIn', isDate: true },
   { sortKey: 'checkOut', label: 'Check-out', filterKey: 'checkOut', isDate: true },
-  { sortKey: 'price', label: 'Bakiye', filterKey: 'price', align: 'right' },
-  { sortKey: 'status', label: 'Statü', filterKey: 'status' },
-  { sortKey: 'agency', label: 'Acenta', filterKey: 'agency' },
+  { sortKey: 'price', label: 'Balance', filterKey: 'price', align: 'right' },
+  { sortKey: 'status', label: 'Status', filterKey: 'status' },
+  { sortKey: 'agency', label: 'Agency', filterKey: 'agency' },
 ];
 
-const COLUMN_COUNT = COLUMNS.length + 1; // + Aksiyon
+const COLUMN_COUNT = COLUMNS.length + 1; // + Action
 
 // ==========================================
-// 3. YARDIMCI FONKSİYONLAR
+// 3. HELPER FUNCTIONS
 // ==========================================
 
 /**
- * useInfiniteQuery verisindeki sayfaları tek listeye indirger.
- * Canlı operasyonda sayfa kayması (OFFSET drift) aynı kaydı iki kez döndürebilir; id ile tekilleştirilir.
- * Dashboard da bu fonksiyonu kullanır, böylece açık kart ile tablo aynı kaynaktan beslenir.
+ * Flattens the pages of useInfiniteQuery data into a single list.
+ * During live operation, page drift (OFFSET drift) can return the same record twice; it is de-duplicated by id.
+ * Dashboard also uses this function, so the open card and the table are fed from the same source.
  */
 export const flattenUniqueResults = (infiniteData) => {
   if (!infiniteData?.pages) return [];
@@ -99,22 +99,22 @@ export const flattenUniqueResults = (infiniteData) => {
 };
 
 // ------------------------------------------
-// 3.1 TARİH FİLTRESİ YARDIMCILARI (saf fonksiyonlar: React'e bağımlı değil, tek başına test edilebilir)
-// Dashboard ile sözleşme: filtre değeri her zaman 'GG.AA.YYYY' formatında ya da boş string'dir.
+// 3.1 DATE FILTER HELPERS (pure functions: not dependent on React, can be tested on their own)
+// Contract with Dashboard: the filter value is always either 'DD.MM.YYYY' or an empty string.
 // ------------------------------------------
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
-// Takvimde gerçekten var olan bir gün mü? (31 Şubat, 13. ay, 0. gün, 29 Şubat'ın olmadığı yıl → false)
+// Is this a day that actually exists on the calendar? (31 February, month 13, day 0, 29 February in a non-leap year → false)
 const isValidCalendarDate = (day, month, year) => {
   if (year < DATE_YEAR_MIN || year > DATE_YEAR_MAX) return false;
   if (month < 1 || month > 12 || day < 1) return false;
-  const daysInMonth = new Date(year, month, 0).getDate(); // "ayın 0. günü" = önceki ayın son günü
+  const daysInMonth = new Date(year, month, 0).getDate(); // "day 0 of the month" = last day of the previous month
   return day <= daysInMonth;
 };
 
-// Kutuya yazılan/yapıştırılan metni 'GGAAYYYY' rakam dizisine indirger (en fazla 8 hane).
-// ISO (2026-01-01) ve tek haneli (1.1.2026) yapıştırmalar önce düzeltilir; yoksa sıra bozulurdu.
+// Reduces the text typed/pasted into the box to a 'DDMMYYYY' digit string (at most 8 digits).
+// ISO (2026-01-01) and single-digit (1.1.2026) pastes are corrected first; otherwise the order would be broken.
 const extractDateDigits = (raw) => {
   const text = raw.trim();
 
@@ -127,17 +127,17 @@ const extractDateDigits = (raw) => {
   return text.replace(/\D/g, '').slice(0, 8);
 };
 
-// Rakamları maskeler: '0101' → '01.01', '01012027' → '01.01.2027'. Sonda asılı nokta bırakmaz (Backspace takılmaz).
+// Masks the digits: '0101' → '01.01', '01012027' → '01.01.2027'. Does not leave a trailing dot (so Backspace does not get stuck).
 const formatDateDigits = (digits) => {
   if (digits.length <= 2) return digits;
   if (digits.length <= 4) return `${digits.slice(0, 2)}.${digits.slice(2)}`;
   return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
 };
 
-// Rakamlar backend'e gidebilecek tam ve geçerli bir tarih mi?
-//  - 4 hane (GGAA)     → yıl olarak defaultYear eklenir
-//  - 8 hane (GGAAYYYY) → yazılan yıl kullanılır
-//  - diğer / geçersiz  → null (istek atılmaz)
+// Are the digits a complete and valid date that can be sent to the backend?
+//  - 4 digits (DDMM)     → defaultYear is added as the year
+//  - 8 digits (DDMMYYYY) → the typed year is used
+//  - other / invalid     → null (no request is sent)
 const resolveDateDigits = (digits, defaultYear) => {
   if (digits.length !== 4 && digits.length !== 8) return null;
 
@@ -149,7 +149,7 @@ const resolveDateDigits = (digits, defaultYear) => {
   return `${pad2(day)}.${pad2(month)}.${year}`;
 };
 
-// Parent'tan gelen filtre değerini parçalara ayırır. 'GG.AA.YYYY' (ayraç . - /) ve ISO kabul edilir.
+// Splits the filter value received from the parent. 'DD.MM.YYYY' (separators . - /) and ISO are accepted.
 const parseFilterDate = (value) => {
   const text = String(value ?? '').trim();
 
@@ -162,8 +162,8 @@ const parseFilterDate = (value) => {
   return null;
 };
 
-// Uygulanmış filtre değerini kutuda nasıl göstereceğimiz:
-// yıl varsayılan yılsa gizlenir ('01.01'), farklıysa gösterilir ('01.01.2027') → ekran ile filtre hiç ayrışmaz.
+// How the applied filter value is shown in the box:
+// if the year is the default year it is hidden ('01.01'), if different it is shown ('01.01.2027') → the screen and the filter never diverge.
 const dateFilterToDisplay = (value, defaultYear) => {
   if (!value) return '';
   const parts = parseFilterDate(value);
@@ -173,13 +173,13 @@ const dateFilterToDisplay = (value, defaultYear) => {
     : `${parts.day}.${parts.month}.${parts.year}`;
 };
 
-// 'GG.AA.YYYY' → 'YYYY-MM-DD' (native takvim seçicinin value formatı)
+// 'DD.MM.YYYY' → 'YYYY-MM-DD' (the value format of the native calendar picker)
 const filterDateToIso = (value) => {
   const parts = parseFilterDate(value);
   return parts ? `${parts.year}-${parts.month}-${parts.day}` : '';
 };
 
-// 'YYYY-MM-DD' (native takvim seçici) → 'GG.AA.YYYY'. Geçersizse boş string.
+// 'YYYY-MM-DD' (native calendar picker) → 'DD.MM.YYYY'. Empty string if invalid.
 const isoToFilterDate = (iso) => {
   const parts = parseFilterDate(iso);
   if (!parts) return '';
@@ -187,10 +187,10 @@ const isoToFilterDate = (iso) => {
   return `${parts.day}.${parts.month}.${parts.year}`;
 };
 
-// Yıl yazılmayan tarihlerde kullanılacak yıl.
-// PMS'te "bugün" saat değil iş günüdür (business date): gece denetimi (night audit) yapılana kadar
-// takvim günü değişse bile iş günü eskisi kalabilir. Bu yüzden tarayıcı saati yerine sistem tarihini kullanırız.
-// systemDate 'YYYY-MM-DD' değilse ya da gelmediyse tarayıcı yılına düşülür.
+// Year used for dates typed without a year.
+// In the PMS, "today" is the business date, not the clock time: until the night audit is run, the business date
+// may stay the same even though the calendar day has changed. That is why we use the system date instead of the browser clock.
+// If systemDate is not 'YYYY-MM-DD' or is missing, we fall back to the browser's year.
 const getDefaultFilterYear = (systemDate) => {
   const year = Number(String(systemDate ?? '').slice(0, 4));
   const isUsable = Number.isInteger(year) && year >= DATE_YEAR_MIN && year <= DATE_YEAR_MAX;
@@ -198,19 +198,19 @@ const getDefaultFilterYear = (systemDate) => {
 };
 
 // ==========================================
-// 4. FİLTRE KUTUSU BİLEŞENLERİ
+// 4. FILTER BOX COMPONENTS
 // ==========================================
-// DİKKAT: Bu bileşenler ve hook ana bileşenin DIŞINDA tanımlanmalıdır.
-// Aksi halde her render'da yeniden oluşur ve input klavye odağını kaybeder.
+// NOTE: These components and the hook must be defined OUTSIDE the main component.
+// Otherwise they are recreated on every render and the input loses keyboard focus.
 
 // ------------------------------------------
-// 4.1 useDraftValue: "kutuda yazılan (taslak)" ile "Dashboard'a gönderilen (uygulanan)" değeri ayırır
+// 4.1 useDraftValue: separates the "value typed in the box (draft)" from the "value sent to Dashboard (applied)"
 // ------------------------------------------
-// - draft: kutuda görünen metin.
-// - commit(): değeri Dashboard'a bildirir. Aynı değeri tekrar göndermez.
-// - Dashboard'dan gelen değer BİZİM gönderdiğimizden farklıysa (dışarıdan değişmiş: "filtreleri temizle",
-//   kart tıklaması vb.) kutu o değere göre güncellenir. Kendi gönderdiğimizin yankısında kutuya dokunulmaz;
-//   böylece kullanıcı yazarken kutu aniden kısalıp değişmez.
+// - draft: the text shown in the box.
+// - commit(): notifies Dashboard of the value. It does not send the same value twice.
+// - If the value from Dashboard differs from the one we sent (changed externally: "clear filters",
+//   card click, etc.), the box is updated to that value. The echo of our own commit does not touch the box;
+//   this way the box does not suddenly shorten or change while the user is typing.
 const useDraftValue = (committedValue, toDisplay, onCommit) => {
     const [draft, setDraft] = useState(() => toDisplay(committedValue));
     const lastCommittedRef = useRef(committedValue);
@@ -227,7 +227,7 @@ const useDraftValue = (committedValue, toDisplay, onCommit) => {
         onCommit(nextValue);
     };
 
-    // Yarım / geçersiz taslağı atıp son uygulanan filtreyi kutuda gösterir
+    // Discards an incomplete/invalid draft and shows the last applied filter in the box
     const resetDraft = () => setDraft(toDisplay(lastCommittedRef.current));
 
     return { draft, setDraft, commit, resetDraft };
@@ -236,7 +236,7 @@ const useDraftValue = (committedValue, toDisplay, onCommit) => {
 const showAsIs = (value) => value;
 
 // ------------------------------------------
-// 4.2 FilterField: sadece görünüm (arama ikonu, input, temizle butonu, isteğe bağlı sağ slot)
+// 4.2 FilterField: view only (search icon, input, clear button, optional right slot)
 // ------------------------------------------
 const FilterField = ({
     value, placeholder, title, isCentered, isInvalid = false,
@@ -249,7 +249,7 @@ const FilterField = ({
         ? (hasCalendar ? 'pr-10' : 'pr-6')
         : (hasCalendar ? 'pr-6' : 'pr-2');
 
-    // Nötr varsayılan; değer girildiğinde mürekkep kenarlık, hata durumunda bad ailesi
+    // Neutral default; ink border when a value is entered, bad family on error
     let stateClass = 'border-control text-ink hover:border-ink-soft focus:border-ink focus:ring-1 focus:ring-ink';
     if (isInvalid) {
         stateClass = 'border-bad-dot text-bad-fg bg-bad-bg/40 ring-1 ring-bad-dot/30';
@@ -279,20 +279,20 @@ const FilterField = ({
                 ${stateClass}`}
             />
 
-            {/* Sağ slot: tarih kolonunda takvim seçici */}
+            {/* Right slot: calendar picker in the date column */}
             {hasCalendar && (
-                <div className={`absolute inset-y-0 flex items-center ${hasValue ? 'right-5' : 'right-1'}`} title="Takvimden Seç">
+                <div className={`absolute inset-y-0 flex items-center ${hasValue ? 'right-5' : 'right-1'}`} title="Pick from calendar">
                     {children}
                 </div>
             )}
 
-            {/* Filtre temizleme */}
+            {/* Clear filter */}
             {hasValue && (
                 <button
                   type="button"
                   onClick={onClear}
                   className="absolute inset-y-0 right-0 flex items-center pr-1.5 text-ink-faint hover:text-ink cursor-pointer"
-                  title="Temizle"
+                  title="Clear"
                 >
                     <X size={12} strokeWidth={1.75} />
                 </button>
@@ -302,8 +302,8 @@ const FilterField = ({
 };
 
 // ------------------------------------------
-// 4.3 TextFilterInput: düz metin filtresi (misafir, oda no, statü, acenta...)
-// Hiçbir maskeleme / kesme yok: ne yazıldıysa o gider.
+// 4.3 TextFilterInput: plain text filter (guest, room no, status, agency...)
+// No masking or truncation: whatever is typed is sent as-is.
 // ------------------------------------------
 const TextFilterInput = ({ filterKey, value, placeholder, isCentered, onFilterChange }) => {
     const { draft, setDraft, commit } = useDraftValue(
@@ -326,7 +326,7 @@ const TextFilterInput = ({ filterKey, value, placeholder, isCentered, onFilterCh
     return (
         <FilterField
           value={draft}
-          placeholder={placeholder || 'Ara...'}
+          placeholder={placeholder || 'Search...'}
           isCentered={isCentered}
           onChange={handleChange}
           onClear={handleClear}
@@ -335,18 +335,18 @@ const TextFilterInput = ({ filterKey, value, placeholder, isCentered, onFilterCh
 };
 
 // ------------------------------------------
-// 4.4 DateFilterInput: tarih filtresi
-// Kurallar:
-//  - 'GG.AA' (4 hane) yazılınca varsayılan yıl arka planda eklenip istek gider; kutuda yıl görünmez.
-//  - Yıl da yazılırsa ('01012027') o yıl kullanılır.
-//  - Yarım ya da geçersiz tarih için istek ATILMAZ (mevcut filtre aynen kalır); geçersizse kutu kırmızı olur.
-//  - Kutudan çıkıldığında (blur) yarım/geçersiz taslak silinir, son uygulanan filtre gösterilir.
-//  - Kutu tamamen boşalırsa filtre temizlenir.
+// 4.4 DateFilterInput: date filter
+// Rules:
+//  - Typing 'DD.MM' (4 digits) sends the request with the default year added in the background; the year is not shown in the box.
+//  - If the year is also typed ('01012027'), that year is used.
+//  - For an incomplete or invalid date, NO request is sent (the current filter stays as-is); the box turns red if invalid.
+//  - When leaving the box (blur), the incomplete/invalid draft is discarded and the last applied filter is shown.
+//  - If the box is completely emptied, the filter is cleared.
 // ------------------------------------------
 const DateFilterInput = ({ filterKey, value, placeholder, isCentered, defaultYear, onFilterChange }) => {
     const committedValue = value ?? '';
 
-    // useCallback: defaultYear değişmedikçe aynı fonksiyon kalsın (hook'un effect'i gereksiz çalışmasın)
+    // useCallback: the same function is kept as long as defaultYear does not change (so the hook's effect does not run unnecessarily)
     const toDisplay = useCallback(
         (filterValue) => dateFilterToDisplay(filterValue, defaultYear),
         [defaultYear],
@@ -358,7 +358,7 @@ const DateFilterInput = ({ filterKey, value, placeholder, isCentered, defaultYea
         (next) => onFilterChange(filterKey, next),
     );
 
-    // Tam uzunlukta (4 veya 8 hane) ama takvimde olmayan tarih → kırmızı uyarı
+    // Full length (4 or 8 digits) but not a real calendar date → red warning
     const draftDigits = draft.replace(/\D/g, '');
     const isCompleteLength = draftDigits.length === 4 || draftDigits.length === 8;
     const isInvalid = isCompleteLength && !resolveDateDigits(draftDigits, defaultYear);
@@ -374,11 +374,11 @@ const DateFilterInput = ({ filterKey, value, placeholder, isCentered, defaultYea
 
         const resolved = resolveDateDigits(digits, defaultYear);
         if (resolved) commit(resolved);
-        // resolved null ise (yarım veya geçersiz): bilerek hiçbir şey göndermiyoruz.
+        // If resolved is null (incomplete or invalid): we deliberately send nothing.
     };
 
     const handlePickerChange = (e) => {
-        const picked = isoToFilterDate(e.target.value); // 'GG.AA.YYYY' ya da ''
+        const picked = isoToFilterDate(e.target.value); // 'DD.MM.YYYY' or ''
         if (!picked) return;
         setDraft(toDisplay(picked));
         commit(picked);
@@ -392,8 +392,8 @@ const DateFilterInput = ({ filterKey, value, placeholder, isCentered, defaultYea
     return (
         <FilterField
           value={draft}
-          placeholder={placeholder || 'GG.AA.YYYY'}
-          title={`Yıl yazmazsanız ${defaultYear} kabul edilir. Başka yıl için GG.AA.YYYY yazın.`}
+          placeholder={placeholder || 'DD.MM.YYYY'}
+          title={`If no year is entered, ${defaultYear} is used. For another year, type DD.MM.YYYY.`}
           isCentered={isCentered}
           isInvalid={isInvalid}
           maxLength={10}
@@ -416,7 +416,7 @@ const DateFilterInput = ({ filterKey, value, placeholder, isCentered, defaultYea
 };
 
 // ------------------------------------------
-// 4.5 SortableHeaderWithFilter: sıralama başlığı + (tarih ya da metin) filtre kutusu
+// 4.5 SortableHeaderWithFilter: sort header + (date or text) filter box
 // ------------------------------------------
 const SortableHeaderWithFilter = ({
   sortKey, label, filterKey, placeholder, align = 'left', isDate,
@@ -437,7 +437,7 @@ const SortableHeaderWithFilter = ({
 
     return (
         <th className={`align-top select-none border-b border-line bg-sunken px-3 py-3 ${alignClass}`}>
-            {/* Üst kısım: sıralama başlığı */}
+            {/* Top part: sort header */}
             <button
                 type="button"
                 onClick={() => onSort(sortKey)}
@@ -451,7 +451,7 @@ const SortableHeaderWithFilter = ({
                 </span>
             </button>
 
-            {/* Alt kısım: mini arama kutusu */}
+            {/* Bottom part: mini search box */}
             {isDate ? (
                 <DateFilterInput
                     filterKey={filterKey}
@@ -475,7 +475,7 @@ const SortableHeaderWithFilter = ({
 };
 
 // ==========================================
-// 5. ANA BİLEŞEN
+// 5. MAIN COMPONENT
 // ==========================================
 const ReservationTable = ({
     query,
@@ -500,15 +500,15 @@ const ReservationTable = ({
     const { data: systemDate } = useSystemDate();
     const loadMoreRef = useRef(null);
 
-    // Tarih filtresinde yıl yazılmazsa kullanılacak yıl (sistem/iş günü yılı)
+    // Year used when the date filter has no year typed (system / business date year)
     const defaultYear = useMemo(() => getDefaultFilterYear(systemDate), [systemDate]);
 
-    // Sayfaları birleştir + tekilleştir (memoize: yalnızca veri değişince yeniden hesaplanır.)
+    // Merge pages + de-duplicate (memoized: recalculated only when the data changes.)
     const rows = useMemo(() => flattenUniqueResults(data), [data]);
 
-    // Alt sentinel görünce bir sonraki sayfayı iste
+    // Request the next page when the bottom sentinel becomes visible
     useEffect(() => {
-        const node = loadMoreRef.current; // görünmez nöbetçi
+        const node = loadMoreRef.current; // invisible sentinel
         if (!node || !hasNextPage) return undefined;
 
         const observer = new IntersectionObserver(
@@ -525,10 +525,10 @@ const ReservationTable = ({
     }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
     // ==========================================
-    // 5.1 YARDIMCI RENDER FONKSİYONLARI
+    // 5.1 RENDER HELPER FUNCTIONS
     // ==========================================
 
-    // Oda No hücresi: atanmış oda (Room Move), blokaj atama ikonu veya boş
+    // Room No cell: assigned room (Room Move), block assignment icon, or empty
     const renderRoomCell = (item) => {
         const isAssignable = ASSIGNABLE_STATUSES.includes(item.status);
 
@@ -540,7 +540,7 @@ const ReservationTable = ({
                     e.stopPropagation();
                     onOpenRoomAssign(item);
                   }}
-                  title="Odayı Değiştir (Room Move)"
+                  title="Change Room (Room Move)"
                   className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2.5 font-medium tabular-nums text-ink transition duration-150 motion-reduce:transition-none hover:border-line-strong hover:bg-sunken cursor-pointer"
                 >
                     <BedDouble size={15} strokeWidth={1.75} className="text-ink-muted" />
@@ -557,7 +557,7 @@ const ReservationTable = ({
                     e.stopPropagation();
                     onOpenRoomAssign(item);
                   }}
-                  title="Oda Blokajı Ata"
+                  title="Assign Room Block"
                   className="inline-flex size-8 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-soft transition duration-150 motion-reduce:transition-none hover:bg-sunken hover:text-ink cursor-pointer"
                 >
                     <KeyRound size={15} strokeWidth={1.75} />
@@ -568,7 +568,7 @@ const ReservationTable = ({
         return <span className="text-xs text-ink-faint">—</span>;
     };
 
-    // Check-in / Check-Out aksiyon butonu (ikincil ikon butonları; satır eylemleri birincil değildir)
+    // Check-in / Check-out action button (secondary icon buttons; row actions are not primary)
     const renderActionButtons = (item) => {
         const isFutureArrival = item.check_in_date > systemDate;
         const isFutureDeparture = item.check_out_date > systemDate;
@@ -580,13 +580,13 @@ const ReservationTable = ({
 
             const isDisabled = isCheckingIn || isFutureArrival || hasNoRoom || isRoomDirtyOrInvalid;
 
-            let tooltipText = 'Misafiri Otele Al (Check-in)';
+            let tooltipText = 'Check guest in (Check-in)';
             if (isFutureArrival) {
-                tooltipText = `Giriş tarihi (${formatDate(item.check_in_date)}) henüz gelmedi!`;
+                tooltipText = `Arrival date (${formatDate(item.check_in_date)}) has not arrived yet!`;
             } else if (hasNoRoom) {
-                tooltipText = 'Check-in işlemi için önce odaya blokaj atılmalıdır!';
+                tooltipText = 'A room block must be assigned before check-in!';
             } else if (isRoomDirtyOrInvalid) {
-                tooltipText = `Oda durumu (${roomStatus}) check-in için uygun değil. Yalnızca Boş-Temiz (VC) odalara check-in yapılabilir!`;
+                tooltipText = `Room status (${roomStatus}) is not suitable for check-in. Check-in is only possible for Vacant Clean (VC) rooms!`;
             }
 
             return (
@@ -611,7 +611,7 @@ const ReservationTable = ({
                   type="button"
                   onClick={(e) => { e.stopPropagation(); checkOut(item.id); }}
                   disabled={isCheckingOut || isFutureDeparture}
-                  title={isFutureDeparture ? `Çıkış tarihi (${formatDate(item.check_out_date)}) henüz gelmedi!` : `Odayı Kapat (Check-out)`}
+                  title={isFutureDeparture ? `Departure date (${formatDate(item.check_out_date)}) has not arrived yet!` : `Close Room (Check-out)`}
                   className={`inline-flex size-8 items-center justify-center rounded-lg border transition duration-150 motion-reduce:transition-none
                     ${isFutureDeparture
                       ? 'cursor-not-allowed border-transparent bg-paper-200 text-paper-500'
@@ -623,14 +623,14 @@ const ReservationTable = ({
         }
 
         return (
-            <div className="flex justify-end pr-2" title="İşlem Tamamlandı">
+            <div className="flex justify-end pr-2" title="Action Completed">
                 <CheckCircle2 size={16} strokeWidth={1.75} className="text-ink-faint" />
             </div>
         );
     };
 
     const renderRow = (item) => {
-        const guestName = item.guest_full_name || item.guest_name || 'İsimsiz Misafir';
+        const guestName = item.guest_full_name || item.guest_name || 'Unnamed Guest';
         const price = Number(item.total_price || 0).toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
         const extraGuestCount = (item.total_guest_count || 1) - 1;
         const roomStatusClass = ROOM_STATUS_BADGE[item.room_status] || 'bg-quiet-bg text-quiet-fg border-quiet-line';
@@ -643,7 +643,7 @@ const ReservationTable = ({
               onDoubleClick={() => onRowDoubleClick && onRowDoubleClick(item)}
               className="transition duration-150 motion-reduce:transition-none hover:bg-canvas"
             >
-                {/* MİSAFİR */}
+                {/* GUEST */}
                 <td className="h-14 px-4 text-left">
                     <div className="flex items-center gap-2">
                         <span className="font-medium text-ink">{guestName}</span>
@@ -655,14 +655,14 @@ const ReservationTable = ({
                     </div>
                 </td>
 
-                {/* ODA NO */}
+                {/* ROOM NO */}
                 <td className="h-14 px-4 text-center">
                     <div className="flex items-center justify-center">
                         {renderRoomCell(item)}
                     </div>
                 </td>
 
-                {/* ODA DURUMU */}
+                {/* ROOM STATUS */}
                 <td className="h-14 px-4 text-center">
                     <div className="flex items-center justify-center">
                         {item.room_status ? (
@@ -692,10 +692,10 @@ const ReservationTable = ({
                     </div>
                 </td>
 
-                {/* BAKİYE */}
+                {/* BALANCE */}
                 <td className="h-14 px-4 text-right font-medium tabular-nums text-ink">{price}</td>
 
-                {/* STATÜ */}
+                {/* STATUS */}
                 <td className="h-14 px-4 text-left">
                     <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${resStatus.cls}`}>
                         <span className={`size-1.5 rounded-full ${resStatus.dot}`} aria-hidden="true" />
@@ -703,7 +703,7 @@ const ReservationTable = ({
                     </span>
                 </td>
 
-                {/* ACENTA */}
+                {/* AGENCY */}
                 <td className="h-14 px-4 text-left">
                     <div className="flex items-center gap-1.5 text-ink-soft">
                         <Building size={14} strokeWidth={1.75} className="text-ink-muted" />
@@ -713,7 +713,7 @@ const ReservationTable = ({
                     </div>
                 </td>
 
-                {/* AKSİYON */}
+                {/* ACTION */}
                 <td className="h-14 px-4 text-right">
                     <div className="flex justify-end">
                         {renderActionButtons(item)}
@@ -730,7 +730,7 @@ const ReservationTable = ({
                     <td colSpan={COLUMN_COUNT} className="py-12">
                         <div className="flex flex-col items-center justify-center text-ink-muted">
                             <Loader2 size={24} strokeWidth={1.75} className="mb-3 animate-spin motion-reduce:animate-none text-ink-faint" />
-                            <span className="text-sm">Kayıtlar Yükleniyor...</span>
+                            <span className="text-sm">Loading records...</span>
                         </div>
                     </td>
                 </tr>
@@ -741,7 +741,7 @@ const ReservationTable = ({
             return (
                 <tr>
                     <td colSpan={COLUMN_COUNT} className="py-12 text-center text-sm text-bad-fg">
-                        Kayıtlar yüklenirken bir hata oluştu. Lütfen tekrar deneyin.
+                        An error occurred while loading records. Please try again.
                     </td>
                 </tr>
             );
@@ -751,7 +751,7 @@ const ReservationTable = ({
             return (
                 <tr>
                     <td colSpan={COLUMN_COUNT} className="py-12 text-center text-sm text-ink-muted">
-                        Arama kriterlerine uygun kayıt bulunamadı.
+                        No records match the search criteria.
                     </td>
                 </tr>
             );
@@ -768,7 +768,7 @@ const ReservationTable = ({
                                 {isFetchingNextPage && (
                                     <>
                                         <Loader2 size={16} strokeWidth={1.75} className="mr-2 animate-spin motion-reduce:animate-none" />
-                                        <span className="text-xs">Sonraki kayıtlar yükleniyor...</span>
+                                        <span className="text-xs">Loading more records...</span>
                                     </>
                                 )}
                             </div>
@@ -779,7 +779,7 @@ const ReservationTable = ({
                 {!hasNextPage && (
                     <tr>
                         <td colSpan={COLUMN_COUNT} className="py-4 text-center text-xs text-ink-faint">
-                            Tüm kayıtlar listelendi.
+                            All records are listed.
                         </td>
                     </tr>
                 )}
@@ -788,7 +788,7 @@ const ReservationTable = ({
     };
 
     // ==========================================
-    // 6. EKRAN ÇİZİMİ (RENDER)
+    // 6. RENDER
     // ==========================================
     return (
         <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card">
@@ -813,7 +813,7 @@ const ReservationTable = ({
                                 />
                             ))}
                             <th className="border-b border-line bg-sunken px-4 py-3 text-right align-middle">
-                                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">Aksiyon</span>
+                                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">Action</span>
                             </th>
                         </tr>
                     </thead>
