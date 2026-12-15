@@ -51,12 +51,31 @@ The workflows come from real front-desk practice rather than textbook models: th
 <p align="center">
   <sub><b>Operations dashboard</b>: eight reservation tabs, counters, filters, sorting and room assignment in one screen</sub>
 </p>
+<p align="center">
+  <img src="docs/images/forecast.gif" alt="Occupancy forecast" width="100%">
+</p>
+<p align="center">
+  <sub><b>Occupancy forecast</b>: daily occupancy across any date range, room type filter, chart and overbooking warning in one view</sub>
+</p>
+<p align="center">
+  <img src="docs/images/roomrack.gif" alt="Roomrack" width="100%">
+</p>
+<p align="center">
+  <sub><b>Room rack</b>: every room by floor, housekeeping status, current or upcoming guest, and direct reservation creation in one view</sub>
+</p>
+<p align="center">
+  <img src="docs/images/newreservationmodalandroomselector.gif" alt="NewReservationModal" width="100%">
+</p>
+<p align="center">
+  <sub><b>New reservation modal</b>: guest selection or creation, stay dates, room type, agency, and room assignment in one view</sub>
+</p>
+
 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/room-rack.png" alt="Room rack grouped by floor"></td>
-    <td width="50%"><img src="docs/images/forecast.png" alt="Occupancy forecast chart and table"></td>
+    <td width="50%"><img src="docs/images/roomrackimg.png" alt="Room rack grouped by floor"></td>
+    <td width="50%"><img src="docs/images/forecastimg.png" alt="Occupancy forecast chart and table"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Room rack</b>: every room by floor, with housekeeping status and current or upcoming guest</sub></td>
