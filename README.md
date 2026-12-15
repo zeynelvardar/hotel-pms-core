@@ -51,6 +51,25 @@ The workflows come from real front-desk practice rather than textbook models: th
 <p align="center">
   <sub><b>Operations dashboard</b>: eight reservation tabs, counters, filters, sorting and room assignment in one screen</sub>
 </p>
+<p align="center">
+  <img src="docs/images/forecast.gif" alt="Occupancy forecast" width="100%">
+</p>
+<p align="center">
+  <sub><b>Operations dashboard</b>: Occupancy forecast: daily occupancy across any date range, room type filter, chart and overbooking warning in one view</sub>
+</p>
+<p align="center">
+  <img src="docs/images/roomrack.gif" alt="Roomrack" width="100%">
+</p>
+<p align="center">
+  <sub><b>Operations dashboard</b>: Room rack: every room by floor, housekeeping status, current or upcoming guest, and direct reservation creation in one view</sub>
+</p>
+<p align="center">
+  <img src="docs/images/newreservationmodalandroomselector.gif" alt="NewReservationModal" width="100%">
+</p>
+<p align="center">
+  <sub><b>Operations dashboard</b>: New reservation modal: guest selection or creation, stay dates, room type, agency, and room assignment in one view</sub>
+</p>
+
 
 
 <table>
