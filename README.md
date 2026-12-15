@@ -13,7 +13,7 @@ Reservations · Check-in / check-out · Room rack · Night audit · Occupancy fo
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-[Overview](#overview) · [Highlights](#engineering-highlights) · [Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [API](#api-overview) · [Trade-offs](#scope-and-trade-offs)
+[Overview](#overview) · [Highlights](#engineering-highlights) · [Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [API](#api-overview) · [Trade-offs](#scope-and-trade-offs) · [Installation](#installation-and-configuration)
 
 </div>
 
@@ -233,7 +233,7 @@ hotel-pms-system/
 git clone https://github.com/<your-username>/hotel-pms-system.git
 cd hotel-pms-system
 
-cp .env.example .env          # review the values, see docs/INSTALLATION.md
+cp .env.example .env          # review the values, see the installation section below
 docker compose up --build     # starts db, redis, backend and frontend
 ```
 
@@ -251,7 +251,7 @@ docker compose exec backend python manage.py createsuperuser
 | Django admin | http://localhost:8000/admin/ |
 
 > [!NOTE]
-> A fresh installation starts empty. Room types, rooms and at least one agency have to exist before the dashboard has anything to show. [docs/INSTALLATION.md](docs/INSTALLATION.md) covers configuration, initial data, sample reservations and running without Docker.
+> A fresh installation starts empty. Room types, rooms and at least one agency have to exist before the dashboard has anything to show. The [Installation and Configuration](#installation-and-configuration) section covers configuration, initial data, sample reservations and running without Docker.
 
 **Tests**
 
@@ -306,3 +306,121 @@ Hotel PMS is a portfolio project with a deliberately focused scope.
 Built by **Zeynel Vardar**: 10 years in hotel operations, now building software for the industry.
 
 <!-- Add your contact links here, for example: LinkedIn · GitHub · email -->
+
+---
+
+## Installation and Configuration
+
+This guide covers everything needed to run Hotel PMS on your own machine.
+
+### 1. Requirements
+
+- **Docker and Docker Compose** (recommended, and the easiest path)
+- Without Docker: Python 3.11, Node.js 20 and PostgreSQL 16
+
+The `btree_gist` PostgreSQL extension, which the double-booking constraint depends on, is enabled automatically by a migration.
+
+### 2. Configuration
+
+Copy the environment template and adjust the values:
+
+```bash
+cp .env.example .env          # Windows PowerShell: copy .env.example .env
+```
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | PostgreSQL connection | set in `.env` |
+| `DJANGO_SECRET_KEY` | Django secret key | set your own |
+| `DJANGO_DEBUG` | `1` turns debug mode on | `1` |
+| `DJANGO_ALLOWED_HOSTS` | Space-separated list of allowed hosts | set in `.env` |
+| `CORS_ALLOWED_ORIGINS` | Frontend origins that may call the API | `http://localhost:5173` |
+| `TIME_ZONE` | Django time zone | `Europe/Istanbul` |
+| `REDIS_URL` | Cache and login-protection backend; if empty, Django's default in-process cache is used | `redis://redis:6379/1` in Compose |
+| `LOGIN_THROTTLE_RATE` | Maximum login requests per IP | `5/minute` |
+| `LOGIN_MAX_FAILED_ATTEMPTS` | Failed attempts (per IP and username) that trigger the cooldown | `5` |
+| `LOGIN_FAILED_WINDOW_SECONDS` | Window in which failed attempts are counted | `900` |
+| `LOGIN_COOLDOWN_SECONDS` | Length of the cooldown | `900` |
+
+The last four variables are optional; the defaults above apply when they are not set.
+
+Generate a secret key with:
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+> [!IMPORTANT]
+> Before running the app anywhere other than your own machine: set `DJANGO_DEBUG=0`, use a unique secret key and a strong database password, restrict `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS`, serve everything over HTTPS, and keep `.env` out of version control.
+
+### 3. Start with Docker
+
+```bash
+docker compose up --build
+```
+
+| Service | Port | Notes |
+|---|---|---|
+| `frontend` | 5173 | React + Vite dev server |
+| `backend` | 8000 | Django REST API (`/api/`) and Django admin (`/admin/`) |
+| `db` | 5432 | PostgreSQL 16, published to the host |
+| `redis` | 6379 | Redis 7, published to the host |
+
+On the first run, apply the migrations and create a user (in a second terminal):
+
+```bash
+docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py createsuperuser
+```
+
+Open http://localhost:5173 and sign in with that account. The Django admin at http://localhost:8000/admin/ accepts the same credentials.
+
+Each user has a `role` (`ADMIN`, `RECEPTION` or `HOUSEKEEPING`) that decides what they can do; see the [roles table](#features) above.
+
+### 4. Initial data
+
+A new database is empty. The dashboard, the rack and the forecast need reference data before they show anything useful:
+
+1. **Room types**: name, code, base price, maximum adults and children
+2. **Rooms**: room number, floor and room type
+3. **At least one active agency** (sales channel)
+
+Room types and rooms are created by an Administrator through the REST API (`POST /api/room-types/`, `POST /api/rooms/`), agencies through `POST /api/agencies/`. Authenticate first with `POST /api/token/` and send the returned access token as `Authorization: Bearer <token>`. Make sure the account you use has the `ADMIN` role.
+
+Guests do not have to be created in advance: they are created or matched by national ID or passport number when a reservation is saved.
+
+### 5. Sample reservations
+
+Once room types, guests and at least one active agency exist, you can generate sample reservations:
+
+```bash
+docker compose exec backend python manage.py seed_reservations --count 300
+```
+
+### 6. Run the tests
+
+```bash
+docker compose exec backend python manage.py test
+```
+
+To run the tests of a single app, add its name, for example `manage.py test reservations`.
+
+### 7. Run without Docker
+
+Docker is the supported way to run the project. If you prefer to run the services directly, you need Python 3.11, Node.js 20 and PostgreSQL 16:
+
+1. Create a PostgreSQL database and user, and export the same variables as in `.env` (with `POSTGRES_HOST=localhost`).
+2. In `backend/`: install the Python dependencies, then run `python manage.py migrate` and `python manage.py runserver`.
+3. In `frontend/`: install the Node dependencies and start the Vite dev server.
+
+The Dockerfiles and `docker-compose.yml` show the exact commands each service uses.
+
+### 8. Useful commands
+
+```bash
+docker compose logs -f backend    # follow the backend logs
+docker compose down               # stop all services (data is kept)
+docker compose down -v            # stop and delete the database volume (fresh start)
+```
+
+If a port is already in use (for example a local PostgreSQL on 5432), stop the other process or change the host port mapping in `docker-compose.yml`.
