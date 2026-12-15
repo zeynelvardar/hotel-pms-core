@@ -389,12 +389,16 @@ Room types and rooms are created by an Administrator through the REST API (`POST
 
 Guests do not have to be created in advance: they are created or matched by national ID or passport number when a reservation is saved.
 
-### 5. Sample reservations
+### 5. Sample reservations and rooms
 
-Once room types, guests and at least one active agency exist, you can generate sample reservations:
+Once room types, guests and at least one active agency exist, you can generate sample reservations and room types:
 
 ```bash
 docker compose exec backend python manage.py seed_reservations --count 300
+```
+
+```bash
+docker compose exec backend python manage.py seed_rooms
 ```
 
 ### 6. Run the tests
