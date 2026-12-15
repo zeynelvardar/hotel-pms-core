@@ -46,11 +46,12 @@ The workflows come from real front-desk practice rather than textbook models: th
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/dashboard.png" alt="Operations dashboard with tabs, counters and filters" width="100%">
+  <img src="docs/images/dashboardandroomselector.gif" alt="Operations dashboard with tabs, counters and filters" width="100%">
 </p>
 <p align="center">
   <sub><b>Operations dashboard</b>: eight reservation tabs, counters, filters, sorting and room assignment in one screen</sub>
 </p>
+
 
 <table>
   <tr>
