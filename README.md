@@ -414,12 +414,13 @@ Guests do not have to be created in advance: they are created or matched by nati
 Once room types, guests and at least one active agency exist, you can generate sample reservations and room types:
 
 ```bash
-docker compose exec backend python manage.py seed_reservations --count 300
+docker compose exec backend python manage.py seed_rooms
 ```
 
 ```bash
-docker compose exec backend python manage.py seed_rooms
+docker compose exec backend python manage.py seed_reservations --count 300
 ```
+
 
 ### 6. Run the tests
 
