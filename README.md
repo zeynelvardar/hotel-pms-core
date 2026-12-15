@@ -74,8 +74,8 @@ The workflows come from real front-desk practice rather than textbook models: th
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/room-rack.png" alt="Room rack grouped by floor"></td>
-    <td width="50%"><img src="docs/images/forecast.png" alt="Occupancy forecast chart and table"></td>
+    <td width="50%"><img src="docs/images/roomrackimg.png" alt="Room rack grouped by floor"></td>
+    <td width="50%"><img src="docs/images/forecastimg.png" alt="Occupancy forecast chart and table"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Room rack</b>: every room by floor, with housekeeping status and current or upcoming guest</sub></td>
